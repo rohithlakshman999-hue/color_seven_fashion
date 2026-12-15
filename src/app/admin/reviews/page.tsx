@@ -1130,7 +1130,7 @@ GRANT ALL PRIVILEGES ON TABLE customer_reviews TO authenticated, anon;
 
               <div className="flex items-center justify-between pt-4 mt-4 border-t border-white/10">
                 <a
-                  href="https://supabase.com/dashboard/project/xruuhhtxnhtaqzdyzimf/sql"
+                  href="https://supabase.com/dashboard/project/faiaybwzhwvuefndmxgf/sql"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-xs text-[var(--accent-1)] hover:underline flex items-center gap-1.5 font-bold uppercase tracking-wider"
