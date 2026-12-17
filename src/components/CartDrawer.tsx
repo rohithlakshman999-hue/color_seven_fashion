@@ -14,6 +14,7 @@ import {
   MessageCircle,
   Truck,
   ShieldCheck,
+  CreditCard,
 } from "lucide-react";
 import { useCart, CartItem } from "@/context/CartContext";
 import { useContactInfo } from "@/context/ContactInfoContext";
@@ -351,26 +352,27 @@ export default function CartDrawer() {
                   </div>
                 </div>
 
-                {/* Primary: WhatsApp Order */}
+                {/* Primary: Razorpay Online Checkout */}
+                <Link
+                  href="/cart"
+                  onClick={closeCart}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-1)] py-3.5 text-xs font-black uppercase tracking-widest text-black shadow-[0_0_20px_rgba(207,242,39,0.25)] transition-all hover:brightness-110 active:scale-[0.99]"
+                >
+                  <CreditCard className="h-4 w-4" />
+                  <span>Proceed to Pay (Razorpay)</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+
+                {/* Secondary: WhatsApp Order */}
                 <a
                   href={generateWhatsAppOrderUrl()}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] py-3.5 text-xs font-black uppercase tracking-widest text-black shadow-[0_0_20px_rgba(37,211,102,0.25)] transition-all hover:brightness-110 active:scale-[0.99]"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#25D366]/40 bg-[#25D366]/10 py-3 text-xs font-bold uppercase tracking-wider text-[#25D366] transition-colors hover:bg-[#25D366]/20"
                 >
                   <MessageCircle className="h-4 w-4" />
                   Order via WhatsApp
                 </a>
-
-                {/* Secondary: Full Cart Page */}
-                <Link
-                  href="/cart"
-                  onClick={closeCart}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 py-3 text-xs font-bold uppercase tracking-wider text-white transition-colors hover:bg-white/10"
-                >
-                  View Full Bag & Checkout Details
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
 
                 <div className="flex items-center justify-between pt-1">
                   <button

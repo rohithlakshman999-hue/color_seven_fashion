@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { Brand, Category, Product, ProductImage, ProductVariant } from "@/types/database";
 import {
@@ -15,6 +16,7 @@ import {
   Plus,
   Minus,
   AlertCircle,
+  CreditCard,
 } from "lucide-react";
 import Link from "next/link";
 import { useCart } from "@/context/CartContext";
@@ -47,6 +49,7 @@ export default function SupabaseProductDetail({
 
   const { addToCart } = useCart();
   const { contactInfo } = useContactInfo();
+  const router = useRouter();
 
   useEffect(() => {
     const fetchProduct = async () => {
@@ -210,6 +213,58 @@ export default function SupabaseProductDetail({
     setTimeout(() => {
       setIsAdded(false);
     }, 2000);
+  };
+
+  const handleBuyNow = () => {
+    if (!product) return;
+
+    if (availableSizes.length > 0 && !selectedSize) {
+      setValidationError("Please select a size to continue");
+      return;
+    }
+
+    if (availableColors.length > 0 && !selectedColor) {
+      setValidationError("Please select a color to continue");
+      return;
+    }
+
+    setValidationError(null);
+
+    try {
+      sessionStorage.setItem(
+        "colour_seven_buy_now_v1",
+        JSON.stringify({
+          id: `${product.id}__${selectedSize || "default"}__${selectedColor || "default"}`,
+          productId: product.id,
+          name: product.name,
+          brand: product.brands?.name || "Colour Seven",
+          price: pricing.sellingPrice,
+          originalPrice: pricing.hasDiscount ? pricing.originalPrice : undefined,
+          image: active?.image_url || images[0]?.image_url || "/images/chrono_watch.png",
+          size: selectedSize,
+          color: selectedColor,
+          quantity,
+          slug: product.slug,
+        })
+      );
+    } catch {
+      // Fallback: if sessionStorage is blocked, add directly to cart
+      addToCart({
+        productId: product.id,
+        name: product.name,
+        brand: product.brands?.name || "Colour Seven",
+        price: pricing.sellingPrice,
+        originalPrice: pricing.hasDiscount ? pricing.originalPrice : undefined,
+        image: active?.image_url || images[0]?.image_url || "/images/chrono_watch.png",
+        size: selectedSize,
+        color: selectedColor,
+        quantity,
+        slug: product.slug,
+        openDrawer: false,
+      });
+    }
+
+    router.push("/cart?buyNow=1");
   };
 
   const whatsappNumber = (contactInfo?.whatsapp_number || "8122228386").replace(
@@ -445,46 +500,59 @@ export default function SupabaseProductDetail({
               </div>
 
               {/* Action Buttons Row */}
-              <div className="flex flex-col gap-4 sm:flex-row">
-                <button
-                  type="button"
-                  onClick={handleAddToCart}
-                  className={`flex min-h-[3.5rem] flex-1 shrink-0 items-center justify-center gap-2 rounded-xl text-sm font-black uppercase tracking-widest transition-all duration-300 ${
-                    isAdded
-                      ? "bg-emerald-500 text-black shadow-[0_0_25px_rgba(16,185,129,0.5)] scale-[1.01]"
-                      : "bg-[#c9a227] text-black hover:bg-white hover:scale-[1.01]"
-                  }`}
-                >
-                  {isAdded ? (
-                    <>
-                      <Check className="h-5 w-5 stroke-[2.5]" />
-                      <span>Added to Bag!</span>
-                    </>
-                  ) : (
-                    <>
-                      <ShoppingBag className="h-5 w-5" />
-                      <span>Add to Cart</span>
-                    </>
-                  )}
-                </button>
-                
-                <a 
-                  href={`https://wa.me/${whatsappNumber}?text=${generateInquiryMessage()}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex min-h-[3.5rem] flex-1 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#25D366] text-sm font-black uppercase tracking-widest text-black hover:brightness-110 transition-all shadow-[0_0_20px_rgba(37,211,102,0.2)]"
-                >
-                  <MessageCircle className="h-5 w-5" />
-                  WhatsApp Inquiry
-                </a>
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={handleAddToCart}
+                    className={`flex min-h-[3.5rem] w-full items-center justify-center gap-2 rounded-xl text-sm font-black uppercase tracking-widest transition-all duration-300 ${
+                      isAdded
+                        ? "bg-emerald-500 text-black shadow-[0_0_25px_rgba(16,185,129,0.5)] scale-[1.01]"
+                        : "bg-[#c9a227] text-black hover:bg-white hover:scale-[1.01]"
+                    }`}
+                  >
+                    {isAdded ? (
+                      <>
+                        <Check className="h-5 w-5 stroke-[2.5]" />
+                        <span>Added to Bag!</span>
+                      </>
+                    ) : (
+                      <>
+                        <ShoppingBag className="h-5 w-5" />
+                        <span>Add to Cart</span>
+                      </>
+                    )}
+                  </button>
 
-                <button 
-                  type="button"
-                  aria-label="Wishlist"
-                  className="flex min-h-[3.5rem] w-full shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#070707] text-zinc-400 hover:border-white/30 hover:text-red-400 sm:w-14 transition-colors"
-                >
-                  <Heart className="h-5 w-5" />
-                </button>
+                  <button
+                    type="button"
+                    onClick={handleBuyNow}
+                    className="flex min-h-[3.5rem] w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-1)] text-sm font-black uppercase tracking-widest text-black hover:bg-white hover:scale-[1.01] transition-all shadow-[0_0_20px_rgba(207,242,39,0.2)]"
+                  >
+                    <CreditCard className="h-5 w-5" />
+                    <span>Buy Now</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <a 
+                    href={`https://wa.me/${whatsappNumber}?text=${generateInquiryMessage()}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex min-h-[3.5rem] flex-1 shrink-0 items-center justify-center gap-2 rounded-xl border border-[#25D366]/40 bg-[#25D366]/10 text-xs font-bold uppercase tracking-widest text-[#25D366] hover:bg-[#25D366]/20 transition-all"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    WhatsApp Inquiry
+                  </a>
+
+                  <button 
+                    type="button"
+                    aria-label="Wishlist"
+                    className="flex min-h-[3.5rem] w-full shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#070707] text-zinc-400 hover:border-white/30 hover:text-red-400 sm:w-14 transition-colors"
+                  >
+                    <Heart className="h-5 w-5" />
+                  </button>
+                </div>
               </div>
             </div>
 
