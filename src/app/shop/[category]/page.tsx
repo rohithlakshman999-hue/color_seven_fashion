@@ -2,8 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState, useMemo, memo, useEffect, use } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { useState, useMemo, memo, useEffect, useRef, use } from "react";
+import { motion } from "framer-motion";
 import ProductCard from "@/components/ProductCard";
 import { useProducts } from "@/context/ProductContext";
 import { useCatalog } from "@/context/CatalogContext";
@@ -53,9 +53,15 @@ export default function CategoryShopPage({ params }: { params: Promise<{ categor
   const { brands, categories, loading: catalogLoading } = useCatalog();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedBrand, setSelectedBrand] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
   const [isMobileCollapsed, setIsMobileCollapsed] = useState(false);
   const [isScrolling, setIsScrolling] = useState(false);
+  const [brandLimitState, setBrandLimitState] = useState<{ slug: string; count: number }>({
+    slug: categorySlug,
+    count: 6,
+  });
+  const visibleBrandCount =
+    brandLimitState.slug === categorySlug ? brandLimitState.count : 6;
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
   const handleBrandSelect = (brandName: string | null) => {
     setSelectedBrand(brandName);
@@ -73,10 +79,6 @@ export default function CategoryShopPage({ params }: { params: Promise<{ categor
       setTimeout(() => setIsScrolling(false), 800);
     }, 100);
   };
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   const category = useMemo(() => {
     if (!categorySlug) return undefined;
@@ -135,7 +137,36 @@ export default function CategoryShopPage({ params }: { params: Promise<{ categor
     return Object.keys(groupedProducts).sort();
   }, [groupedProducts]);
 
-  if (!mounted || catalogLoading) {
+  const visibleActiveBrands = useMemo(() => {
+    return activeBrands.slice(0, visibleBrandCount);
+  }, [activeBrands, visibleBrandCount]);
+
+  const hasMoreBrands = visibleBrandCount < activeBrands.length;
+
+  useEffect(() => {
+    if (selectedBrand !== null || !hasMoreBrands) return;
+    const target = loadMoreSentinelRef.current;
+    if (!target || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setBrandLimitState((prev) => {
+            const current = prev.slug === categorySlug ? prev.count : 6;
+            return {
+              slug: categorySlug,
+              count: Math.min(current + 6, activeBrands.length),
+            };
+          });
+        }
+      },
+      { rootMargin: "400px" }
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [selectedBrand, hasMoreBrands, activeBrands.length, categorySlug]);
+
+  if (catalogLoading) {
     return (
       <div className="min-h-screen bg-black text-white pt-16 pb-24 flex items-center justify-center">
         <div className="w-10 h-10 border-2 border-[var(--accent-1)] border-t-transparent rounded-full animate-spin" />
@@ -158,6 +189,7 @@ export default function CategoryShopPage({ params }: { params: Promise<{ categor
           src={category.image || `/images/${categorySlug}.png`}
           alt={`${category.name} Banner`}
           fill
+          sizes="100vw"
           className="object-cover opacity-25"
           priority
         />
@@ -285,15 +317,8 @@ export default function CategoryShopPage({ params }: { params: Promise<{ categor
             id="products-section"
             className={`lg:col-span-3 space-y-12 transition-opacity duration-300 ${isScrolling ? "opacity-50 pointer-events-none" : "opacity-100"}`}
           >
-            <AnimatePresence mode="wait">
-              {categoryProducts.length === 0 ? (
-                <motion.div
-                  key="empty-store"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="bg-[#030303] border border-white/5 rounded-2xl p-16 text-center"
-                >
+            {categoryProducts.length === 0 ? (
+                <div className="bg-[#030303] border border-white/5 rounded-2xl p-16 text-center">
                   <Box className="w-16 h-16 text-zinc-700 mx-auto mb-6 animate-pulse" />
                   <h2 className="text-xl font-black text-white uppercase tracking-widest mb-3">
                     No Products Available
@@ -301,15 +326,9 @@ export default function CategoryShopPage({ params }: { params: Promise<{ categor
                   <p className="text-zinc-400 text-sm max-w-xs mx-auto leading-relaxed font-medium">
                     No products available at the moment. Please check back soon.
                   </p>
-                </motion.div>
+                </div>
               ) : selectedBrand !== null ? (
-                <motion.div
-                  key={`brand-${selectedBrand}`}
-                  initial={{ opacity: 0, y: 15 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
-                  className="space-y-6"
-                >
+                <div className="space-y-6">
                   <div className="border-b border-white/10 pb-4">
                     <h2 className="text-2xl font-black uppercase tracking-wider text-white flex items-center gap-2.5">
                       <Tag className="w-5 h-5 text-[var(--accent-1)]" />
@@ -339,16 +358,10 @@ export default function CategoryShopPage({ params }: { params: Promise<{ categor
                       </p>
                     </div>
                   )}
-                </motion.div>
+                </div>
               ) : (
-                <motion.div
-                  key="all-brands"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="space-y-12"
-                >
-                  {activeBrands.map((brandName) => {
+                <div className="space-y-12">
+                  {visibleActiveBrands.map((brandName) => {
                     const brandProducts = groupedProducts[brandName];
                     const brandInfo = categoryBrands.find((b) => b.name === brandName);
                     return (
@@ -378,9 +391,28 @@ export default function CategoryShopPage({ params }: { params: Promise<{ categor
                       </div>
                     );
                   })}
-                </motion.div>
+
+                  {hasMoreBrands && (
+                    <div ref={loadMoreSentinelRef} className="pt-4 flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBrandLimitState((prev) => {
+                            const current = prev.slug === categorySlug ? prev.count : 6;
+                            return {
+                              slug: categorySlug,
+                              count: Math.min(current + 6, activeBrands.length),
+                            };
+                          })
+                        }
+                        className="px-6 py-3 rounded-xl border border-white/10 bg-[#070707] text-xs font-black uppercase tracking-widest text-[var(--accent-1)] hover:border-[var(--accent-1)] transition-colors"
+                      >
+                        Load More Brands ({activeBrands.length - visibleBrandCount} remaining)
+                      </button>
+                    </div>
+                  )}
+                </div>
               )}
-            </AnimatePresence>
           </div>
         </div>
       </div>

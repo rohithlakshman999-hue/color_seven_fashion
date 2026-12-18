@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
+import { revalidateTag } from "next/cache";
 import { supabaseAdmin, isSupabaseAdminConfigured } from "@/lib/supabaseAdmin";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import type { CustomerReview } from "@/types/database";
@@ -121,8 +122,7 @@ export async function getAllReviews(options?: {
           created_at: row.created_at,
           updated_at: row.updated_at,
         }));
-        // Update local cache
-        writeLocalReviews(reviews);
+        memoryReviews = reviews;
       }
     } catch (err) {
       console.warn("[reviewsStore] Supabase exception, using local:", err);
@@ -295,6 +295,11 @@ export async function addCustomerReview(
   const local = readLocalReviews();
   const updated = [newReview, ...local];
   writeLocalReviews(updated);
+  try {
+    revalidateTag("reviews", "max");
+  } catch {
+    // Ignore outside request context
+  }
 
   return newReview;
 }
@@ -353,6 +358,11 @@ export async function updateCustomerReview(
       ...cleanUpdates,
     };
     writeLocalReviews(local);
+    try {
+      revalidateTag("reviews", "max");
+    } catch {
+      // Ignore outside request context
+    }
     return local[index];
   }
 
@@ -384,6 +394,11 @@ export async function deleteCustomerReview(id: string): Promise<boolean> {
   const local = readLocalReviews();
   const filtered = local.filter((r) => r.id !== id);
   writeLocalReviews(filtered);
+  try {
+    revalidateTag("reviews", "max");
+  } catch {
+    // Ignore outside request context
+  }
 
   return true;
 }

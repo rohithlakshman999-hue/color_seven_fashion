@@ -5,11 +5,17 @@ import {
   CreditCard,
   RefreshCw,
   Search,
-  RotateCcw,
   CheckCircle2,
   AlertCircle,
   Clock,
   XCircle,
+  X,
+  Package,
+  MapPin,
+  User,
+  Receipt,
+  Eye,
+  MessageCircle,
 } from "lucide-react";
 import { formatInrPrice } from "@/lib/pricing";
 
@@ -29,6 +35,10 @@ interface AdminOrderRow {
   customer_email: string | null;
   customer_phone: string | null;
   shipping_address: string | null;
+  subtotal_amount?: number | null;
+  discount_amount?: number | null;
+  delivery_charge?: number | null;
+  coupon_code?: string | null;
   total_amount: number;
   currency: string;
   status: string;
@@ -63,6 +73,47 @@ const STATUS_BADGE: Record<string, string> = {
   refunded: "bg-sky-500/15 text-sky-300 border-sky-500/30",
 };
 
+function normalizeWhatsappNumber(rawPhone: string | null | undefined): string | null {
+  if (!rawPhone) return null;
+  let digits = rawPhone.replace(/\D/g, "");
+  if (!digits) return null;
+  if (digits.length === 11 && digits.startsWith("0")) {
+    digits = digits.slice(1);
+  }
+  if (digits.length === 10) {
+    digits = `91${digits}`;
+  }
+  if (digits.length < 10 || digits.length > 15) return null;
+  return digits;
+}
+
+function buildCustomerWhatsappUrl(order: AdminOrderRow): string | null {
+  const digits = normalizeWhatsappNumber(order.customer_phone);
+  if (!digits) return null;
+  const orderRef = order.order_number || order.id;
+  const itemsText = order.items
+    .map(
+      (item, idx) =>
+        `${idx + 1}. ${item.product_name || item.product_id}${
+          item.variant_label ? ` (${item.variant_label})` : ""
+        } x ${item.quantity}`
+    )
+    .join("\n");
+  const message = [
+    `Hello ${order.customer_name || "Customer"},`,
+    ``,
+    `Thank you for your order with *COLOUR SEVEN*!`,
+    `Order ID: *${orderRef}*`,
+    `Amount Paid: ${formatInrPrice(order.total_amount)}`,
+    itemsText ? `\nItems:\n${itemsText}` : "",
+    ``,
+    `We will share your dispatch & tracking details shortly.`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+}
+
 export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<AdminOrderRow[]>([]);
   const [summary, setSummary] = useState<OrderSummary>({
@@ -78,12 +129,8 @@ export default function AdminOrdersPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
-  const [refundTarget, setRefundTarget] = useState<AdminOrderRow | null>(null);
-  const [refundAmount, setRefundAmount] = useState("");
-  const [refundReason, setRefundReason] = useState("");
-  const [refundLoading, setRefundLoading] = useState(false);
+  const [selectedOrder, setSelectedOrder] = useState<AdminOrderRow | null>(null);
 
   const fetchOrdersData = useCallback(async () => {
     const params = new URLSearchParams();
@@ -133,38 +180,15 @@ export default function AdminOrdersPage() {
     };
   }, [fetchOrdersData]);
 
-  const handleRefundSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!refundTarget) return;
-    setRefundLoading(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await fetch(`/api/admin/orders/${refundTarget.id}/refund`, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: refundAmount.trim() ? Number(refundAmount.trim()) : null,
-          reason: refundReason.trim() || "Admin initiated refund",
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Refund failed.");
-
-      setNotice(
-        `Refund processed (${json.refundId}) — ₹${Number(json.refundAmount).toLocaleString("en-IN")}`
-      );
-      setRefundTarget(null);
-      setRefundAmount("");
-      setRefundReason("");
-      await loadOrders();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Refund request failed.");
-    } finally {
-      setRefundLoading(false);
-    }
-  };
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && selectedOrder) {
+        setSelectedOrder(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedOrder]);
 
   return (
     <div className="space-y-6">
@@ -174,7 +198,7 @@ export default function AdminOrdersPage() {
             Orders & Payments
           </h1>
           <p className="text-xs text-zinc-500 mt-1">
-            Verified Razorpay transactions, payment statuses, and admin refunds
+            Verified Razorpay transactions, payment statuses, and order details
           </p>
         </div>
 
@@ -233,13 +257,6 @@ export default function AdminOrdersPage() {
         <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-400 flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
-        </div>
-      )}
-
-      {notice && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-400 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{notice}</span>
         </div>
       )}
 
@@ -306,11 +323,14 @@ export default function AdminOrdersPage() {
                   const statusKey = (order.payment_status || "pending").toLowerCase();
                   const badgeClass =
                     STATUS_BADGE[statusKey] || STATUS_BADGE.pending;
-                  const canRefund =
-                    statusKey === "captured" && Boolean(order.razorpay_payment_id);
 
                   return (
-                    <tr key={order.id} className="hover:bg-white/[0.02]">
+                    <tr
+                      key={order.id}
+                      onClick={() => setSelectedOrder(order)}
+                      className="cursor-pointer hover:bg-white/[0.04] transition-colors"
+                      title="Click to view full order details"
+                    >
                       <td className="px-4 py-3.5">
                         <span className="font-mono font-bold text-white block">
                           {order.order_number || order.id.slice(0, 8)}
@@ -371,24 +391,17 @@ export default function AdminOrdersPage() {
                         })}
                       </td>
                       <td className="px-4 py-3.5 text-right">
-                        {canRefund ? (
-                          <button
-                            onClick={() => {
-                              setRefundTarget(order);
-                              const remaining =
-                                Number(order.total_amount) -
-                                Number(order.refund_amount || 0);
-                              setRefundAmount(String(remaining > 0 ? remaining : ""));
-                              setRefundReason("");
-                            }}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-300 text-[11px] font-bold uppercase hover:bg-sky-500/20"
-                          >
-                            <RotateCcw className="w-3 h-3" />
-                            Refund
-                          </button>
-                        ) : (
-                          <span className="text-zinc-600">—</span>
-                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedOrder(order);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/5 text-zinc-300 text-[11px] font-bold uppercase hover:text-white hover:border-white/25"
+                        >
+                          <Eye className="w-3 h-3" />
+                          View
+                        </button>
                       </td>
                     </tr>
                   );
@@ -399,72 +412,258 @@ export default function AdminOrdersPage() {
         )}
       </div>
 
-      {/* Refund Modal */}
-      {refundTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-          <form
-            onSubmit={handleRefundSubmit}
-            className="w-full max-w-md rounded-2xl border border-white/10 bg-[#070707] p-6 space-y-4 shadow-2xl"
+      {/* Order Details Modal */}
+      {selectedOrder && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+          onClick={() => setSelectedOrder(null)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-white/15 bg-[#070707] p-6 space-y-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
           >
-            <h2 className="text-lg font-black uppercase tracking-wider text-white">
-              Initiate Refund
-            </h2>
-            <p className="text-xs text-zinc-400">
-              Order{" "}
-              <span className="font-mono text-white">
-                {refundTarget.order_number || refundTarget.id}
-              </span>{" "}
-              • Payment ID{" "}
-              <span className="font-mono text-white">
-                {refundTarget.razorpay_payment_id}
-              </span>
-            </p>
-
-            <div className="space-y-1.5">
-              <label className="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">
-                Refund Amount (INR)
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="1"
-                value={refundAmount}
-                onChange={(e) => setRefundAmount(e.target.value)}
-                required
-                className="w-full rounded-xl border border-white/10 bg-black px-3.5 py-2.5 text-xs text-white"
-              />
+            <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
+              <div>
+                <p className="text-[10px] uppercase tracking-widest text-[var(--accent-1)] font-black">
+                  Order Details
+                </p>
+                <h2 className="text-xl font-black font-mono text-white mt-0.5">
+                  {selectedOrder.order_number || selectedOrder.id}
+                </h2>
+                <p className="text-[11px] text-zinc-500 mt-1">
+                  Placed{" "}
+                  {new Date(selectedOrder.created_at).toLocaleString("en-IN", {
+                    day: "2-digit",
+                    month: "short",
+                    year: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                  {selectedOrder.paid_at && (
+                    <>
+                      {" • Paid "}
+                      {new Date(selectedOrder.paid_at).toLocaleString("en-IN", {
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </>
+                  )}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-wider ${
+                    STATUS_BADGE[(selectedOrder.payment_status || "pending").toLowerCase()] ||
+                    STATUS_BADGE.pending
+                  }`}
+                >
+                  {(selectedOrder.payment_status || "pending").toLowerCase()}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedOrder(null)}
+                  className="p-1.5 rounded-lg border border-white/10 text-zinc-400 hover:text-white hover:border-white/25"
+                  aria-label="Close order details"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">
-                Reason
-              </label>
-              <input
-                type="text"
-                value={refundReason}
-                onChange={(e) => setRefundReason(e.target.value)}
-                placeholder="Customer requested refund"
-                className="w-full rounded-xl border border-white/10 bg-black px-3.5 py-2.5 text-xs text-white"
-              />
+            {/* Customer & Shipping Info */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="rounded-xl border border-white/10 bg-black/50 p-4 space-y-1.5">
+                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-zinc-500 font-bold mb-2">
+                  <User className="w-3.5 h-3.5 text-[var(--accent-1)]" />
+                  <span>Customer</span>
+                </div>
+                <p className="text-sm font-bold text-white">
+                  {selectedOrder.customer_name || "Guest"}
+                </p>
+                <p className="text-xs text-zinc-400">
+                  {selectedOrder.customer_email || "—"}
+                </p>
+                <p className="text-xs text-zinc-400 font-mono">
+                  {selectedOrder.customer_phone || "—"}
+                </p>
+                {(() => {
+                  const waUrl = buildCustomerWhatsappUrl(selectedOrder);
+                  if (!waUrl) return null;
+                  return (
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/15 text-emerald-400 text-[11px] font-bold uppercase tracking-wider hover:bg-emerald-500/25 transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      WhatsApp Customer
+                    </a>
+                  );
+                })()}
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-black/50 p-4 space-y-1.5">
+                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-zinc-500 font-bold mb-2">
+                  <MapPin className="w-3.5 h-3.5 text-[var(--accent-1)]" />
+                  <span>Shipping Address</span>
+                </div>
+                <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-line">
+                  {selectedOrder.shipping_address || "No shipping address provided"}
+                </p>
+              </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            {/* Ordered Items */}
+            <div className="rounded-xl border border-white/10 bg-black/50 p-4 space-y-3">
+              <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-zinc-500 font-bold">
+                <Package className="w-3.5 h-3.5 text-[var(--accent-1)]" />
+                <span>Ordered Items ({selectedOrder.items.length})</span>
+              </div>
+              {selectedOrder.items.length === 0 ? (
+                <p className="text-xs text-zinc-500">No line items recorded.</p>
+              ) : (
+                <div className="divide-y divide-white/5">
+                  {selectedOrder.items.map((item, idx) => (
+                    <div
+                      key={`${item.product_id}-${idx}`}
+                      className="py-2.5 flex items-center justify-between gap-4 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-white truncate">
+                          {item.product_name || item.product_id}
+                        </p>
+                        <p className="text-[11px] text-zinc-400">
+                          {item.variant_label ? `${item.variant_label} • ` : ""}
+                          Qty: {item.quantity}
+                          {item.unit_price != null
+                            ? ` × ${formatInrPrice(item.unit_price)}`
+                            : ""}
+                        </p>
+                      </div>
+                      <span className="font-black text-white shrink-0">
+                        {formatInrPrice(
+                          item.line_total ??
+                            Number(item.unit_price || 0) * item.quantity
+                        )}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Payment Breakdown & Razorpay Metadata */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="rounded-xl border border-white/10 bg-black/50 p-4 space-y-2 text-xs">
+                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-zinc-500 font-bold mb-2">
+                  <CreditCard className="w-3.5 h-3.5 text-[var(--accent-1)]" />
+                  <span>Razorpay Transaction</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-zinc-500">Method</span>
+                  <span className="uppercase text-zinc-200 font-bold">
+                    {selectedOrder.payment_method || "—"}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-zinc-500">Razorpay Order ID</span>
+                  <span className="font-mono text-zinc-200 text-[11px]">
+                    {selectedOrder.razorpay_order_id || "—"}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-zinc-500">Payment ID</span>
+                  <span className="font-mono text-zinc-200 text-[11px]">
+                    {selectedOrder.razorpay_payment_id || "—"}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-zinc-500">Refund Status</span>
+                  <span className="uppercase text-zinc-200">
+                    {selectedOrder.refund_status || "none"}
+                    {selectedOrder.refund_id ? ` (${selectedOrder.refund_id})` : ""}
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-black/50 p-4 space-y-2 text-xs">
+                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-zinc-500 font-bold mb-2">
+                  <Receipt className="w-3.5 h-3.5 text-[var(--accent-1)]" />
+                  <span>Amount Summary</span>
+                </div>
+                {selectedOrder.subtotal_amount != null && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-zinc-500">Subtotal</span>
+                    <span className="text-zinc-200">
+                      {formatInrPrice(selectedOrder.subtotal_amount)}
+                    </span>
+                  </div>
+                )}
+                {Number(selectedOrder.discount_amount || 0) > 0 && (
+                  <div className="flex justify-between gap-2 text-emerald-400">
+                    <span>
+                      Discount
+                      {selectedOrder.coupon_code
+                        ? ` (${selectedOrder.coupon_code})`
+                        : ""}
+                    </span>
+                    <span>-{formatInrPrice(selectedOrder.discount_amount || 0)}</span>
+                  </div>
+                )}
+                {selectedOrder.delivery_charge != null && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-zinc-500">Delivery</span>
+                    <span className="text-zinc-200">
+                      {Number(selectedOrder.delivery_charge) > 0
+                        ? formatInrPrice(selectedOrder.delivery_charge)
+                        : "FREE"}
+                    </span>
+                  </div>
+                )}
+                <div className="border-t border-white/10 pt-2 flex justify-between gap-2 text-sm font-black text-white">
+                  <span>Total ({selectedOrder.currency || "INR"})</span>
+                  <span className="text-[var(--accent-1)]">
+                    {formatInrPrice(selectedOrder.total_amount)}
+                  </span>
+                </div>
+                {Number(selectedOrder.refund_amount || 0) > 0 && (
+                  <div className="flex justify-between gap-2 text-sky-300 font-bold">
+                    <span>Refunded</span>
+                    <span>{formatInrPrice(selectedOrder.refund_amount)}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              {(() => {
+                const waUrl = buildCustomerWhatsappUrl(selectedOrder);
+                if (!waUrl) return null;
+                return (
+                  <a
+                    href={waUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/15 text-emerald-400 text-xs font-black uppercase tracking-wider hover:bg-emerald-500/25 transition-colors"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    Message on WhatsApp
+                  </a>
+                );
+              })()}
               <button
                 type="button"
-                onClick={() => setRefundTarget(null)}
-                className="px-4 py-2 rounded-xl border border-white/10 text-xs text-zinc-400 hover:text-white"
+                onClick={() => setSelectedOrder(null)}
+                className="px-5 py-2 rounded-xl bg-[var(--accent-1)] text-black text-xs font-black uppercase tracking-wider"
               >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={refundLoading}
-                className="px-5 py-2 rounded-xl bg-sky-400 text-black text-xs font-black uppercase tracking-wider disabled:opacity-50"
-              >
-                {refundLoading ? "Processing..." : "Confirm Refund"}
+                Close
               </button>
             </div>
-          </form>
+          </div>
         </div>
       )}
     </div>

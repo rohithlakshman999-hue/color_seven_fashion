@@ -107,6 +107,7 @@ export default function Home() {
               src={leftHeroImage}
               alt="MS Dhoni Colour Seven Banner"
               fill
+              sizes="(max-width: 640px) 100vw, 30vw"
               className="object-cover object-top rounded-2xl sm:rounded-none"
               priority
             />
@@ -209,7 +210,9 @@ export default function Home() {
               src={rightHeroImage}
               alt="Cristiano Ronaldo Colour Seven Banner"
               fill
+              sizes="(max-width: 640px) 100vw, 30vw"
               className="object-cover object-top rounded-2xl sm:rounded-none"
+              priority
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent sm:hidden" />
             <div className="absolute inset-0 bg-gradient-to-l from-transparent via-black/20 to-black hidden sm:block" />
@@ -263,6 +266,7 @@ export default function Home() {
                       src={category.image}
                       alt={category.name}
                       fill
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
                       className="object-cover opacity-30 group-hover:opacity-60 group-hover:scale-115 transition-all duration-700"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-transparent" />

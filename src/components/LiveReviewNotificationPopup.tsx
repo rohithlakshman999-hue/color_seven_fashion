@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Star, X, CheckCircle2, ShieldCheck, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import type { CustomerReview } from "@/types/database";
+import { fetchPublishedReviewsCached } from "@/lib/reviewsClientCache";
 
 export default function LiveReviewNotificationPopup() {
   const [reviews, setReviews] = useState<CustomerReview[]>([]);
@@ -18,10 +19,9 @@ export default function LiveReviewNotificationPopup() {
     let mounted = true;
     async function loadReviews() {
       try {
-        const res = await fetch("/api/reviews?sort=newest&limit=10");
-        const json = await res.json();
-        if (mounted && json.success && Array.isArray(json.reviews) && json.reviews.length > 0) {
-          setReviews(json.reviews);
+        const json = await fetchPublishedReviewsCached({ sort: "newest", limit: 10 });
+        if (mounted && json?.success && Array.isArray(json.reviews) && json.reviews.length > 0) {
+          setReviews(json.reviews.slice(0, 10));
         }
       } catch (err) {
         console.warn("[LiveReviewNotificationPopup] Error fetching reviews:", err);

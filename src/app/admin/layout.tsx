@@ -25,6 +25,7 @@ import {
 import { useState } from "react";
 import { ProductProvider } from "@/context/ProductContext";
 import { AdminAuthProvider, useAdminAuth } from "@/context/AdminAuthContext";
+import AdminOrderNotifier from "@/components/admin/AdminOrderNotifier";
 
 const navItems = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
@@ -298,7 +299,7 @@ function AdminDashboardShell({ children }: { children: React.ReactNode }) {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Top Bar */}
-        <header className="border-b border-white/5 bg-[#030303] px-4 py-3 flex items-center justify-between lg:justify-end">
+        <header className="border-b border-white/5 bg-[#030303] px-4 py-3 flex items-center justify-between lg:justify-end gap-3">
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
             className="p-2 hover:bg-white/5 rounded-xl lg:hidden"
@@ -309,9 +310,12 @@ function AdminDashboardShell({ children }: { children: React.ReactNode }) {
               <Menu className="w-5 h-5" />
             )}
           </button>
-          <span className="text-xs text-zinc-500 tracking-wider uppercase">
-            Admin Dashboard
-          </span>
+          <div className="flex items-center gap-3 ml-auto">
+            <AdminOrderNotifier />
+            <span className="text-xs text-zinc-500 tracking-wider uppercase hidden sm:inline">
+              Admin Dashboard
+            </span>
+          </div>
         </header>
 
         {/* Page Content */}

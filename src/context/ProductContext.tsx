@@ -19,9 +19,14 @@ import {
   getProductsSync,
 } from "@/lib/productsStore";
 import { isSupabaseConfigured } from "@/lib/supabase";
+import {
+  loadStorefrontBootstrap,
+  invalidateClientStorefrontCache,
+} from "@/lib/storefrontClientCache";
 
 export interface Product {
   id: string;
+  slug?: string;
   name: string;
   brand: string;
   price: number;
@@ -64,7 +69,9 @@ export function ProductProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refresh = useCallback(async () => {
-    const data = await refreshProducts();
+    invalidateClientStorefrontCache();
+    const bootstrap = await loadStorefrontBootstrap(true);
+    const data = bootstrap?.products ?? (await refreshProducts());
     if (mountedRef.current) {
       setProducts(data);
     }
@@ -74,7 +81,8 @@ export function ProductProvider({ children }: { children: ReactNode }) {
     let active = true;
     (async () => {
       try {
-        const data = await loadProducts(true);
+        const bootstrap = await loadStorefrontBootstrap(false);
+        const data = bootstrap?.products ?? (await loadProducts(false));
         if (active && mountedRef.current) setProducts(data);
       } catch (error) {
         console.error("Failed to load products:", error);
@@ -90,8 +98,9 @@ export function ProductProvider({ children }: { children: ReactNode }) {
 
   const addProduct = useCallback(async (product: Omit<Product, "id">) => {
     await storeAddProduct(product);
+    invalidateClientStorefrontCache();
     // Refresh from store to get latest data including any server-side changes
-    const latest = await loadProducts(true);
+    const latest = await refreshProducts();
     if (mountedRef.current) {
       setProducts(latest);
     }
@@ -100,8 +109,9 @@ export function ProductProvider({ children }: { children: ReactNode }) {
   const updateProduct = useCallback(
     async (id: string, updates: Partial<Product>) => {
       await storeUpdateProduct(id, updates);
+      invalidateClientStorefrontCache();
       // Refresh from store to get latest data including any server-side changes
-      const latest = await loadProducts(true);
+      const latest = await refreshProducts();
       if (mountedRef.current) {
         setProducts(latest);
       }
@@ -111,8 +121,9 @@ export function ProductProvider({ children }: { children: ReactNode }) {
 
   const deleteProduct = useCallback(async (id: string) => {
     await storeDeleteProduct(id);
+    invalidateClientStorefrontCache();
     // Refresh from store to get latest data including any server-side changes
-    const latest = await loadProducts(true);
+    const latest = await refreshProducts();
     if (mountedRef.current) {
       setProducts(latest);
     }

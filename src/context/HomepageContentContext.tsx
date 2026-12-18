@@ -10,6 +10,10 @@ import {
 } from "react";
 import { supabase } from "@/lib/supabase";
 import type { HomepageContent } from "@/types/database";
+import {
+  loadStorefrontBootstrap,
+  invalidateClientStorefrontCache,
+} from "@/lib/storefrontClientCache";
 
 interface HomepageContentContextType {
   content: Record<string, Record<string, unknown>>;
@@ -37,6 +41,7 @@ export function HomepageContentProvider({ children }: { children: ReactNode }) {
 
     setLoading(true);
     try {
+      invalidateClientStorefrontCache();
       const { data, error } = await supabase
         .from("homepage_content")
         .select("section_name, content")
@@ -67,7 +72,21 @@ export function HomepageContentProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refresh();
+    let active = true;
+    (async () => {
+      const bootstrap = await loadStorefrontBootstrap(false);
+      if (active && bootstrap) {
+        setContent(bootstrap.homepageContent || {});
+        setLoaded(true);
+        return;
+      }
+      if (active) {
+        await refresh();
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [refresh]);
 
   const updateSection = useCallback(async (sectionName: string, sectionContent: Record<string, unknown>) => {
@@ -88,6 +107,7 @@ export function HomepageContentProvider({ children }: { children: ReactNode }) {
       if (error)
     throw new Error(error?.message || JSON.stringify(error) || "Unknown error");
 
+      invalidateClientStorefrontCache();
       setContent((prev) => ({
         ...prev,
         [sectionName]: sectionContent,

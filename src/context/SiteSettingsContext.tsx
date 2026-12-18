@@ -10,6 +10,10 @@ import {
 } from "react";
 import { supabase } from "@/lib/supabase";
 import type { SiteSettings } from "@/types/database";
+import {
+  loadStorefrontBootstrap,
+  invalidateClientStorefrontCache,
+} from "@/lib/storefrontClientCache";
 
 export interface ShippingSettings {
   delivery_charge: number;
@@ -50,6 +54,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
 
     setLoading(true);
     try {
+      invalidateClientStorefrontCache();
       const { data, error } = await supabase
         .from("site_settings")
         .select("setting_key, setting_value");
@@ -79,7 +84,21 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refresh();
+    let active = true;
+    (async () => {
+      const bootstrap = await loadStorefrontBootstrap(false);
+      if (active && bootstrap) {
+        setSettings(bootstrap.settings || {});
+        setLoaded(true);
+        return;
+      }
+      if (active) {
+        await refresh();
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [refresh]);
 
   const updateSetting = useCallback(async (key: string, value: Record<string, unknown>) => {
@@ -102,6 +121,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
       if (error)
         throw new Error(error?.message || JSON.stringify(error) || "Unknown error");
 
+      invalidateClientStorefrontCache();
       setSettings((prev) => ({
         ...prev,
         [key]: value,

@@ -1,9 +1,11 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import Image from "next/image";
 import { supabase } from "@/lib/supabase";
 import { Brand, Category, Product, ProductImage, ProductVariant } from "@/types/database";
+import { useProducts } from "@/context/ProductContext";
 import {
   ArrowLeft,
   Heart,
@@ -31,13 +33,24 @@ type ProductDetail = Product & {
   product_variants?: ProductVariant[];
 };
 
+function isOptimizableUrl(src?: string | null): boolean {
+  if (!src) return false;
+  if (src.startsWith("/")) return true;
+  try {
+    return new URL(src).hostname.endsWith(".supabase.co");
+  } catch {
+    return false;
+  }
+}
+
 export default function SupabaseProductDetail({
   params,
 }: {
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = use(params);
-  const [product, setProduct] = useState<ProductDetail | null>(null);
+  const { products: contextProducts } = useProducts();
+  const [fetchedProduct, setFetchedProduct] = useState<ProductDetail | null>(null);
   const [activeImage, setActiveImage] = useState(0);
   const [selectedSize, setSelectedSize] = useState<string | null>(null);
   const [selectedColor, setSelectedColor] = useState<string | null>(null);
@@ -51,7 +64,54 @@ export default function SupabaseProductDetail({
   const { contactInfo } = useContactInfo();
   const router = useRouter();
 
+  const contextFallbackProduct = useMemo<ProductDetail | null>(() => {
+    const match = contextProducts.find(
+      (p) => (p as unknown as { slug?: string }).slug === slug || p.id === slug
+    );
+    if (!match) return null;
+    return {
+      id: match.id,
+      name: match.name,
+      slug: (match as unknown as { slug?: string }).slug || slug,
+      discount_price: match.price,
+      original_price: match.originalPrice ?? match.price,
+      short_description: match.description,
+      full_description: match.description,
+      featured: match.isNew,
+      is_active: true,
+      brands: { name: match.brand } as Brand,
+      categories: {
+        name: match.category,
+        slug: match.category.toLowerCase(),
+      } as Category,
+      product_images: (match.images || []).map((img, i) => ({
+        id: `${i}`,
+        product_id: match.id,
+        image_url: img,
+        is_primary: i === 0,
+        display_order: i,
+        created_at: "",
+      })),
+      product_variants: (match.sizes || []).flatMap((s, si) =>
+        (match.colors?.length ? match.colors : ["Default"]).map((c, ci) => ({
+          id: `${si}-${ci}`,
+          product_id: match.id,
+          size: s,
+          color: c,
+          stock_quantity: match.stock ?? 10,
+          sku: "",
+          created_at: "",
+        }))
+      ),
+    } as unknown as ProductDetail;
+  }, [contextProducts, slug]);
+
+  const product = fetchedProduct || contextFallbackProduct;
+
   useEffect(() => {
+    let activeRequest = true;
+    const hasContextFallback = Boolean(contextFallbackProduct);
+
     const fetchProduct = async () => {
       const findLocalFallback = () => {
         const fallback = defaultProducts.find(
@@ -61,7 +121,8 @@ export default function SupabaseProductDetail({
             p.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") === slug
         );
         if (fallback) {
-          setProduct({
+          if (!activeRequest) return true;
+          setFetchedProduct({
             id: fallback.id,
             name: fallback.name,
             slug: (fallback as unknown as { slug?: string }).slug || slug,
@@ -97,17 +158,31 @@ export default function SupabaseProductDetail({
         return false;
       };
 
-      if (!supabase) {
-        if (findLocalFallback()) {
-          setLoading(false);
+      try {
+        // Fast cached server endpoint
+        const apiRes = await fetch(`/api/products/${encodeURIComponent(slug)}`);
+        if (apiRes.ok) {
+          const json = await apiRes.json();
+          if (json?.product && activeRequest) {
+            setFetchedProduct(json.product);
+            setError("");
+            setLoading(false);
+            return;
+          }
+        }
+
+        if (!supabase) {
+          if (findLocalFallback()) {
+            if (activeRequest) setLoading(false);
+            return;
+          }
+          if (activeRequest && !hasContextFallback) {
+            setError("Product details require Supabase configuration");
+            setLoading(false);
+          }
           return;
         }
-        setError("Product details require Supabase configuration");
-        setLoading(false);
-        return;
-      }
-      try {
-        setLoading(true);
+
         const { data, error: productError } = await supabase
           .from("products")
           .select("*, brands(*), categories(*), product_images(*), product_variants(*)")
@@ -122,26 +197,30 @@ export default function SupabaseProductDetail({
           throw productError;
         }
 
-        const variants = data.product_variants || [];
-        setProduct({
-          ...data,
-          product_images: [...(data.product_images || [])].sort(
-            (a: ProductImage, b: ProductImage) => a.display_order - b.display_order
-          ),
-        });
+        if (activeRequest) {
+          setFetchedProduct({
+            ...data,
+            product_images: [...(data.product_images || [])].sort(
+              (a: ProductImage, b: ProductImage) => a.display_order - b.display_order
+            ),
+          });
+        }
       } catch (err) {
-        if (!findLocalFallback()) {
+        if (activeRequest && !hasContextFallback && !findLocalFallback()) {
           setError(err instanceof Error ? err.message : "Product not found");
         }
       } finally {
-        setLoading(false);
+        if (activeRequest) setLoading(false);
       }
     };
 
     fetchProduct();
-  }, [slug]);
+    return () => {
+      activeRequest = false;
+    };
+  }, [slug, contextFallbackProduct]);
 
-  if (loading) {
+  if (loading && !product) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-black text-white">
         Loading...
@@ -327,23 +406,46 @@ export default function SupabaseProductDetail({
                         : "border-white/5 hover:border-white/20"
                     }`}
                   >
-                    <img
-                      src={image.thumbnail_url || image.image_url}
-                      alt={`${product.name} thumbnail ${index + 1}`}
-                      className="h-full w-full object-cover"
-                    />
+                    {isOptimizableUrl(image.thumbnail_url || image.image_url) ? (
+                      <div className="relative h-full w-full">
+                        <Image
+                          src={image.thumbnail_url || image.image_url}
+                          alt={`${product.name} thumbnail ${index + 1}`}
+                          fill
+                          sizes="80px"
+                          className="object-cover"
+                        />
+                      </div>
+                    ) : (
+                      <img
+                        src={image.thumbnail_url || image.image_url}
+                        alt={`${product.name} thumbnail ${index + 1}`}
+                        className="h-full w-full object-cover"
+                      />
+                    )}
                   </button>
                 ))}
               </div>
             )}
 
-            <div className="aspect-square flex-1 overflow-hidden rounded-2xl border border-white/10 bg-zinc-950">
+            <div className="relative aspect-square flex-1 overflow-hidden rounded-2xl border border-white/10 bg-zinc-950">
               {active ? (
-                <img
-                  src={active.image_url}
-                  alt={product.name}
-                  className="h-full w-full object-cover transition-transform duration-700 hover:scale-110"
-                />
+                isOptimizableUrl(active.image_url) ? (
+                  <Image
+                    src={active.image_url}
+                    alt={product.name}
+                    fill
+                    priority
+                    sizes="(max-width: 1024px) 100vw, 50vw"
+                    className="object-cover transition-transform duration-700 hover:scale-110"
+                  />
+                ) : (
+                  <img
+                    src={active.image_url}
+                    alt={product.name}
+                    className="h-full w-full object-cover transition-transform duration-700 hover:scale-110"
+                  />
+                )
               ) : (
                 <div className="flex h-full items-center justify-center text-zinc-700">
                   <ShoppingBag className="h-16 w-16" />

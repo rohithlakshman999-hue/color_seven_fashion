@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Permanent+Marker&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -10,14 +8,12 @@
   --accent-1: #CFF227;
   --accent-2: #a3e635;
   --accent-3: #ffffff;
-  --font-inter: 'Inter', sans-serif;
-  --font-permanent-marker: 'Permanent Marker', cursive;
 }
 
 body {
   background-color: var(--background);
   color: var(--foreground);
-  font-family: var(--font-sans);
+  font-family: var(--font-inter), sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;

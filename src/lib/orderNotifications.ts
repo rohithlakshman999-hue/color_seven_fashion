@@ -11,6 +11,8 @@ export interface OrderNotificationItem {
 export interface OrderNotificationResult {
   whatsappSent: boolean;
   emailSent: boolean;
+  adminEmailSent: boolean;
+  adminWhatsappSent: boolean;
   whatsappProvider: "meta_cloud" | "webhook" | "unconfigured";
   emailProvider: "resend" | "webhook" | "unconfigured";
 }
@@ -64,6 +66,90 @@ function buildOrderMessageText(params: {
     .join("\n");
 }
 
+function buildAdminOrderAlertText(params: {
+  orderNumber: string;
+  customerName: string;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  shippingAddress: string | null;
+  paymentMethod: string | null;
+  amount: number;
+  currency: string;
+  paymentId: string;
+  items: OrderNotificationItem[];
+}): string {
+  const itemLines = params.items
+    .map(
+      (i, idx) =>
+        `${idx + 1}. ${i.product_name || "Item"}${
+          i.variant_label ? ` (${i.variant_label})` : ""
+        } x ${i.quantity} — Rs. ${Number(i.line_total || 0).toLocaleString("en-IN")}`
+    )
+    .join("\n");
+
+  return [
+    `NEW CUSTOMER ORDER RECEIVED — COLOUR SEVEN`,
+    ``,
+    `Order ID: ${params.orderNumber}`,
+    `Amount Paid: Rs. ${params.amount.toLocaleString("en-IN")} (${params.currency})`,
+    `Payment Method: ${(params.paymentMethod || "razorpay").toUpperCase()}`,
+    `Razorpay Payment ID: ${params.paymentId}`,
+    ``,
+    `Customer Details:`,
+    `- Name: ${params.customerName}`,
+    `- Email: ${params.customerEmail || "N/A"}`,
+    `- Phone: ${params.customerPhone || "N/A"}`,
+    `- Address: ${params.shippingAddress || "N/A"}`,
+    ``,
+    itemLines ? `Items Ordered:\n${itemLines}\n` : "",
+    `View full details in Admin Dashboard: https://color-seven-fashion.vercel.app/admin/orders`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function resolveAdminContact(): Promise<{
+  email: string | null;
+  whatsappPhone: string | null;
+}> {
+  const envEmail = process.env.ADMIN_NOTIFICATION_EMAIL?.trim() || null;
+  const envWa = normalizeWhatsappDigits(
+    process.env.ADMIN_NOTIFICATION_WHATSAPP?.trim() || null
+  );
+
+  if (envEmail && envWa) {
+    return { email: envEmail, whatsappPhone: envWa };
+  }
+
+  let dbEmail: string | null = null;
+  let dbWa: string | null = null;
+  if (supabaseAdmin) {
+    try {
+      const { data } = await supabaseAdmin
+        .from("contact_info")
+        .select("email, whatsapp_number, phone")
+        .eq("is_active", true)
+        .limit(1)
+        .maybeSingle();
+      if (data) {
+        dbEmail = data.email ? String(data.email).trim() : null;
+        dbWa = normalizeWhatsappDigits(
+          (data.whatsapp_number || data.phone)
+            ? String(data.whatsapp_number || data.phone)
+            : null
+        );
+      }
+    } catch {
+      // Ignore lookup failures
+    }
+  }
+
+  return {
+    email: envEmail || dbEmail,
+    whatsappPhone: envWa || dbWa,
+  };
+}
+
 /**
  * Dispatch automatic WhatsApp & Email notifications once an order payment is captured.
  * Fails softly so a notification provider error never blocks payment confirmation.
@@ -88,6 +174,8 @@ export async function sendOrderConfirmedNotifications(params: {
   const result: OrderNotificationResult = {
     whatsappSent: Boolean(params.order.whatsapp_notified_at),
     emailSent: Boolean(params.order.email_notified_at),
+    adminEmailSent: false,
+    adminWhatsappSent: false,
     whatsappProvider: "unconfigured",
     emailProvider: "unconfigured",
   };
@@ -325,6 +413,195 @@ export async function sendOrderConfirmedNotifications(params: {
           message: err instanceof Error ? err.message : "Email webhook error",
         });
       }
+    }
+  }
+
+  // 3. Automatic Admin / Owner notifications (Email + WhatsApp if configured)
+  const adminContact = await resolveAdminContact();
+  const adminMessageText = buildAdminOrderAlertText({
+    orderNumber,
+    customerName,
+    customerEmail,
+    customerPhone,
+    shippingAddress: params.order.shipping_address
+      ? String(params.order.shipping_address)
+      : null,
+    paymentMethod: params.order.payment_method
+      ? String(params.order.payment_method)
+      : null,
+    amount,
+    currency,
+    paymentId,
+    items: params.items,
+  });
+
+  if (adminContact.email) {
+    let alreadySentAdminEmail = false;
+    if (supabaseAdmin) {
+      const { data: existingLog } = await supabaseAdmin
+        .from("payment_logs")
+        .select("id")
+        .eq("order_id", orderId)
+        .eq("event_type", "admin_order_email_sent")
+        .limit(1)
+        .maybeSingle();
+      alreadySentAdminEmail = Boolean(existingLog?.id);
+    }
+
+    if (!alreadySentAdminEmail) {
+      const adminSubject = `New Order Received: ${orderNumber} (Rs. ${amount.toLocaleString("en-IN")}) — Colour Seven`;
+      if (resendKey) {
+        try {
+          const res = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${resendKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              from: fromEmail,
+              to: [adminContact.email],
+              subject: adminSubject,
+              text: adminMessageText,
+            }),
+          });
+          if (res.ok) {
+            result.adminEmailSent = true;
+            await logPaymentEvent({
+              eventType: "admin_order_email_sent",
+              severity: "info",
+              orderId,
+              razorpayPaymentId: paymentId,
+              message: `Admin order alert email sent via Resend to ${adminContact.email}.`,
+            });
+          }
+        } catch {
+          // Soft fail
+        }
+      } else if (emailWebhookUrl) {
+        try {
+          const res = await fetch(emailWebhookUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              to: adminContact.email,
+              subject: adminSubject,
+              type: "admin_order_alert",
+              orderId,
+              orderNumber,
+              customerName,
+              customerEmail,
+              customerPhone,
+              amount,
+              currency,
+              paymentId,
+              message: adminMessageText,
+              items: params.items,
+            }),
+          });
+          if (res.ok) {
+            result.adminEmailSent = true;
+            await logPaymentEvent({
+              eventType: "admin_order_email_sent",
+              severity: "info",
+              orderId,
+              razorpayPaymentId: paymentId,
+              message: `Admin order alert email dispatched via webhook to ${adminContact.email}.`,
+            });
+          }
+        } catch {
+          // Soft fail
+        }
+      }
+    } else {
+      result.adminEmailSent = true;
+    }
+  }
+
+  if (adminContact.whatsappPhone && ((waToken && waPhoneNumberId) || waWebhookUrl)) {
+    let alreadySentAdminWa = false;
+    if (supabaseAdmin) {
+      const { data: existingWaLog } = await supabaseAdmin
+        .from("payment_logs")
+        .select("id")
+        .eq("order_id", orderId)
+        .eq("event_type", "admin_order_whatsapp_sent")
+        .limit(1)
+        .maybeSingle();
+      alreadySentAdminWa = Boolean(existingWaLog?.id);
+    }
+
+    if (!alreadySentAdminWa) {
+      if (waToken && waPhoneNumberId) {
+        try {
+          const res = await fetch(
+            `https://graph.facebook.com/v21.0/${waPhoneNumberId}/messages`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${waToken}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                messaging_product: "whatsapp",
+                to: adminContact.whatsappPhone,
+                type: "text",
+                text: { body: adminMessageText },
+              }),
+            }
+          );
+          if (res.ok) {
+            result.adminWhatsappSent = true;
+            await logPaymentEvent({
+              eventType: "admin_order_whatsapp_sent",
+              severity: "info",
+              orderId,
+              razorpayPaymentId: paymentId,
+              message: `Admin WhatsApp order alert sent for ${orderNumber}.`,
+            });
+          }
+        } catch {
+          // Soft fail
+        }
+      } else if (waWebhookUrl) {
+        try {
+          const res = await fetch(waWebhookUrl, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(process.env.WHATSAPP_NOTIFICATION_WEBHOOK_SECRET
+                ? { "x-webhook-secret": process.env.WHATSAPP_NOTIFICATION_WEBHOOK_SECRET }
+                : {}),
+            },
+            body: JSON.stringify({
+              to: adminContact.whatsappPhone,
+              type: "admin_order_alert",
+              orderId,
+              orderNumber,
+              customerName,
+              amount,
+              currency,
+              paymentId,
+              message: adminMessageText,
+              items: params.items,
+            }),
+          });
+          if (res.ok) {
+            result.adminWhatsappSent = true;
+            await logPaymentEvent({
+              eventType: "admin_order_whatsapp_sent",
+              severity: "info",
+              orderId,
+              razorpayPaymentId: paymentId,
+              message: `Admin WhatsApp order alert dispatched via webhook for ${orderNumber}.`,
+            });
+          }
+        } catch {
+          // Soft fail
+        }
+      }
+    } else {
+      result.adminWhatsappSent = true;
     }
   }
 

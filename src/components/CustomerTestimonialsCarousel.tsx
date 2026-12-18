@@ -16,6 +16,7 @@ import {
   Pause,
 } from "lucide-react";
 import type { CustomerReview } from "@/types/database";
+import { fetchPublishedReviewsCached } from "@/lib/reviewsClientCache";
 
 export default function CustomerTestimonialsCarousel() {
   const [reviews, setReviews] = useState<CustomerReview[]>([]);
@@ -34,9 +35,8 @@ export default function CustomerTestimonialsCarousel() {
     async function fetchReviews() {
       try {
         setLoading(true);
-        const res = await fetch("/api/reviews?sort=newest&limit=20");
-        const json = await res.json();
-        if (mounted && json.success && Array.isArray(json.reviews)) {
+        const json = await fetchPublishedReviewsCached({ sort: "newest", limit: 20 });
+        if (mounted && json?.success && Array.isArray(json.reviews)) {
           setReviews(json.reviews);
           setTotalCount(json.total || json.reviews.length);
           if (json.averageRating) {

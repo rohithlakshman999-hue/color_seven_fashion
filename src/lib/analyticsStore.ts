@@ -18,6 +18,7 @@ const LOCAL_STORE_FILE = path.join(DATA_DIR, "analytics_store.json");
 
 // In-memory cache to prevent frequent disk IO & fast deduplication
 let memoryVisits: WebsiteVisit[] | null = null;
+let pendingLocalWriteTimer: ReturnType<typeof setTimeout> | null = null;
 const recentVisitsDebounce = new Map<string, number>();
 
 function ensureDataDir(): void {
@@ -195,12 +196,18 @@ function loadLocalVisits(): WebsiteVisit[] {
 
 function saveLocalVisits(visits: WebsiteVisit[]): void {
   memoryVisits = visits;
-  ensureDataDir();
-  try {
-    fs.writeFileSync(LOCAL_STORE_FILE, JSON.stringify(visits, null, 2), "utf-8");
-  } catch (err) {
-    console.error("Error writing to local analytics store:", err);
-  }
+  // Schedule non-blocking async write at most once per 15s to avoid blocking API responses
+  if (pendingLocalWriteTimer) return;
+  pendingLocalWriteTimer = setTimeout(() => {
+    pendingLocalWriteTimer = null;
+    ensureDataDir();
+    const snapshot = memoryVisits || visits;
+    fs.promises
+      .writeFile(LOCAL_STORE_FILE, JSON.stringify(snapshot), "utf-8")
+      .catch((err) => {
+        console.error("Error writing to local analytics store:", err);
+      });
+  }, 15_000);
 }
 
 export function hashIp(ip?: string): string | undefined {
@@ -314,14 +321,15 @@ export async function recordVisit(
     }
   }
 
-  // Always update local persistent store (ensures offline resilience and local dev persistence)
-  const local = loadLocalVisits();
-  local.unshift(visitRecord);
-  // Keep last 10,000 visits locally to avoid unbounded growth
-  if (local.length > 10000) {
-    local.length = 10000;
+  // Only persist to local file fallback if cloud insert wasn't used
+  if (!cloudInserted) {
+    const local = loadLocalVisits();
+    local.unshift(visitRecord);
+    if (local.length > 10000) {
+      local.length = 10000;
+    }
+    saveLocalVisits(local);
   }
-  saveLocalVisits(local);
 
   return { success: true, id: visitRecord.id };
 }

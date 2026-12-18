@@ -10,6 +10,10 @@ import {
 } from "react";
 import { supabase } from "@/lib/supabase";
 import type { ContactInfo } from "@/types/database";
+import {
+  loadStorefrontBootstrap,
+  invalidateClientStorefrontCache,
+} from "@/lib/storefrontClientCache";
 
 interface ContactInfoContextType {
   contactInfo: ContactInfo | null;
@@ -36,6 +40,7 @@ export function ContactInfoProvider({ children }: { children: ReactNode }) {
 
     setLoading(true);
     try {
+      invalidateClientStorefrontCache();
       const { data, error } = await supabase
         .from("contact_info")
         .select("*")
@@ -61,7 +66,21 @@ export function ContactInfoProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refresh();
+    let active = true;
+    (async () => {
+      const bootstrap = await loadStorefrontBootstrap(false);
+      if (active && bootstrap) {
+        setContactInfo(bootstrap.contactInfo || null);
+        setLoaded(true);
+        return;
+      }
+      if (active) {
+        await refresh();
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [refresh]);
 
   const updateContactInfo = useCallback(async (info: Partial<ContactInfo>) => {

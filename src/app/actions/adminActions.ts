@@ -1,6 +1,15 @@
 "use server";
 
+import { revalidateTag } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+
+function invalidateStorefrontTags() {
+  try {
+    revalidateTag("storefront", "max");
+  } catch {
+    // Ignore outside request context
+  }
+}
 
 function validateSupabaseConnection() {
   if (!supabaseAdmin) {
@@ -22,6 +31,7 @@ export async function adminAddCategory(payload: any) {
   
   const { error } = await client.from("categories").insert(payload);
   if (error) throw new Error(`Failed to add category: ${error.message}`);
+  invalidateStorefrontTags();
   return { success: true };
 }
 
@@ -30,6 +40,7 @@ export async function adminUpdateCategory(slug: string, payload: any) {
   const client = supabaseAdmin!;
   const { error } = await client.from("categories").update(payload).eq("slug", slug);
   if (error) throw new Error(`Failed to update category: ${error.message}`);
+  invalidateStorefrontTags();
   return { success: true };
 }
 
@@ -38,6 +49,7 @@ export async function adminDeleteCategory(slug: string) {
   const client = supabaseAdmin!;
   const { error } = await client.from("categories").delete().eq("slug", slug);
   if (error) throw new Error(`Failed to delete category: ${error.message}`);
+  invalidateStorefrontTags();
   return { success: true };
 }
 
@@ -55,6 +67,7 @@ export async function adminAddBrand(payload: any) {
   
   const { error } = await client.from("brands").insert(payload);
   if (error) throw new Error(`Failed to add brand: ${error.message}`);
+  invalidateStorefrontTags();
   return { success: true };
 }
 
@@ -63,6 +76,7 @@ export async function adminUpdateBrand(slug: string, categoryId: string, payload
   const client = supabaseAdmin!;
   const { error } = await client.from("brands").update(payload).eq("slug", slug).eq("category_id", categoryId);
   if (error) throw new Error(`Failed to update brand: ${error.message}`);
+  invalidateStorefrontTags();
   return { success: true };
 }
 
@@ -71,6 +85,7 @@ export async function adminDeleteBrand(slug: string, categoryId: string) {
   const client = supabaseAdmin!;
   const { error } = await client.from("brands").delete().eq("slug", slug).eq("category_id", categoryId);
   if (error) throw new Error(`Failed to delete brand: ${error.message}`);
+  invalidateStorefrontTags();
   return { success: true };
 }
 
@@ -119,6 +134,7 @@ export async function adminAddProduct(payload: any) {
   
   const { data, error } = await client.from("products").insert(payload).select("id").single();
   if (error) throw new Error(`Failed to add product: ${error.message}`);
+  invalidateStorefrontTags();
   return { success: true, id: data.id };
 }
 
@@ -164,6 +180,7 @@ export async function adminUpdateProduct(id: string, payload: any) {
   
   const { error } = await client.from("products").update(payload).eq("id", id);
   if (error) throw new Error(`Failed to update product: ${error.message}`);
+  invalidateStorefrontTags();
   return { success: true };
 }
 
@@ -172,6 +189,7 @@ export async function adminDeleteProduct(id: string) {
   const client = supabaseAdmin!;
   const { error } = await client.from("products").delete().eq("id", id);
   if (error) throw new Error(`Failed to delete product: ${error.message}`);
+  invalidateStorefrontTags();
   return { success: true };
 }
 
@@ -184,6 +202,7 @@ export async function adminUpsertProductImages(images: any[], productId: string)
     const { error } = await client.from("product_images").insert(images);
     if (error) throw new Error(`Failed to upsert product images: ${error.message}`);
   }
+  invalidateStorefrontTags();
   return { success: true };
 }
 
@@ -196,6 +215,7 @@ export async function adminUpsertProductVariants(variants: any[], productId: str
     const { error } = await client.from("product_variants").insert(variants);
     if (error) throw new Error(`Failed to upsert product variants: ${error.message}`);
   }
+  invalidateStorefrontTags();
   return { success: true };
 }
 
@@ -269,6 +289,7 @@ export async function adminMigrateData(payload: { categories: any[]; brands: any
       }
     }
 
+    invalidateStorefrontTags();
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err.message };

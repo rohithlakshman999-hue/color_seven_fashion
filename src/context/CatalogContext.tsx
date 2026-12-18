@@ -23,6 +23,10 @@ import {
   type CatalogData,
 } from "@/lib/catalogStore";
 import { isSupabaseConfigured } from "@/lib/supabase";
+import {
+  loadStorefrontBootstrap,
+  invalidateClientStorefrontCache,
+} from "@/lib/storefrontClientCache";
 
 interface CatalogContextType {
   categories: Category[];
@@ -62,7 +66,11 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refresh = useCallback(async () => {
-    const data = await refreshCatalog();
+    invalidateClientStorefrontCache();
+    const bootstrap = await loadStorefrontBootstrap(true);
+    const data = bootstrap
+      ? { categories: bootstrap.categories, brands: bootstrap.brands }
+      : await refreshCatalog();
     if (mountedRef.current) {
       applyCatalog(data);
     }
@@ -72,7 +80,10 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     let active = true;
     (async () => {
       try {
-        const data = await loadCatalog();
+        const bootstrap = await loadStorefrontBootstrap(false);
+        const data = bootstrap
+          ? { categories: bootstrap.categories, brands: bootstrap.brands }
+          : await loadCatalog();
         if (active && mountedRef.current) applyCatalog(data);
       } catch (error) {
         console.error("Failed to load catalog:", error);
@@ -88,39 +99,45 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
 
   const addCategoryWithRefresh = useCallback(async (data: Parameters<typeof addCategory>[0]) => {
     const result = await addCategory(data);
-    const latest = await loadCatalog(true);
+    invalidateClientStorefrontCache();
+    const latest = await refreshCatalog();
     applyCatalog(latest);
     return result;
   }, [addCategory, applyCatalog]);
 
   const updateCategoryWithRefresh = useCallback(async (id: string, updates: Parameters<typeof updateCategory>[1]) => {
     await updateCategory(id, updates);
-    const latest = await loadCatalog(true);
+    invalidateClientStorefrontCache();
+    const latest = await refreshCatalog();
     applyCatalog(latest);
   }, [updateCategory, applyCatalog]);
 
   const deleteCategoryWithRefresh = useCallback(async (id: string) => {
     await deleteCategory(id);
-    const latest = await loadCatalog(true);
+    invalidateClientStorefrontCache();
+    const latest = await refreshCatalog();
     applyCatalog(latest);
   }, [deleteCategory, applyCatalog]);
 
   const addBrandWithRefresh = useCallback(async (data: Parameters<typeof addBrand>[0]) => {
     const result = await addBrand(data);
-    const latest = await loadCatalog(true);
+    invalidateClientStorefrontCache();
+    const latest = await refreshCatalog();
     applyCatalog(latest);
     return result;
   }, [addBrand, applyCatalog]);
 
   const updateBrandWithRefresh = useCallback(async (id: string, updates: Parameters<typeof updateBrand>[1]) => {
     await updateBrand(id, updates);
-    const latest = await loadCatalog(true);
+    invalidateClientStorefrontCache();
+    const latest = await refreshCatalog();
     applyCatalog(latest);
   }, [updateBrand, applyCatalog]);
 
   const deleteBrandWithRefresh = useCallback(async (id: string) => {
     await deleteBrand(id);
-    const latest = await loadCatalog(true);
+    invalidateClientStorefrontCache();
+    const latest = await refreshCatalog();
     applyCatalog(latest);
   }, [deleteBrand, applyCatalog]);
 
