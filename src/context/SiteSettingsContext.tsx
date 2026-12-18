@@ -6,8 +6,10 @@ import {
   useState,
   useEffect,
   useCallback,
+  useRef,
   ReactNode,
 } from "react";
+import { usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import type { SiteSettings } from "@/types/database";
 import {
@@ -45,6 +47,30 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Record<string, Record<string, unknown>>>({});
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
+  const pathname = usePathname();
+  const lastLiveSyncRef = useRef(0);
+
+  const syncLiveSettings = useCallback(async (force = false): Promise<boolean> => {
+    const now = Date.now();
+    if (!force && now - lastLiveSyncRef.current < 5000) {
+      return false;
+    }
+    lastLiveSyncRef.current = now;
+    try {
+      const res = await fetch("/api/settings/live", { cache: "no-store" });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.settings && typeof json.settings === "object") {
+          setSettings(json.settings);
+          setLoaded(true);
+          return true;
+        }
+      }
+    } catch {
+      // Ignore transient network errors
+    }
+    return false;
+  }, []);
 
   const refresh = useCallback(async () => {
     if (!supabase) {
@@ -90,16 +116,32 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
       if (active && bootstrap) {
         setSettings(bootstrap.settings || {});
         setLoaded(true);
-        return;
       }
-      if (active) {
+
+      const liveOk = await syncLiveSettings(true);
+      if (active && !liveOk && !bootstrap) {
         await refresh();
       }
     })();
     return () => {
       active = false;
     };
-  }, [refresh]);
+  }, [refresh, syncLiveSettings]);
+
+  // Re-sync live settings on /cart navigation and tab focus
+  useEffect(() => {
+    if (pathname === "/cart") {
+      void syncLiveSettings(true);
+    }
+  }, [pathname, syncLiveSettings]);
+
+  useEffect(() => {
+    const handleFocus = () => {
+      void syncLiveSettings(false);
+    };
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [syncLiveSettings]);
 
   const updateSetting = useCallback(async (key: string, value: Record<string, unknown>) => {
     if (!supabase) {
@@ -126,6 +168,12 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
         ...prev,
         [key]: value,
       }));
+      fetch("/api/admin/revalidate", {
+        method: "POST",
+        credentials: "same-origin",
+      }).catch(() => {
+        // Ignore background cache invalidation errors
+      });
     } catch (error: any) {
     console.error("Supabase error:", {
       message: error?.message,

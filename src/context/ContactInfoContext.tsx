@@ -99,6 +99,13 @@ export function ContactInfoProvider({ children }: { children: ReactNode }) {
       if (error)
     throw new Error(error?.message || JSON.stringify(error) || "Unknown error");
 
+      invalidateClientStorefrontCache();
+      fetch("/api/admin/revalidate", {
+        method: "POST",
+        credentials: "same-origin",
+      }).catch(() => {
+        // Ignore background cache invalidation errors
+      });
       await refresh();
     } catch (error: any) {
     console.error("Supabase error:", {

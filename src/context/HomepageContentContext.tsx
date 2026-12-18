@@ -112,6 +112,12 @@ export function HomepageContentProvider({ children }: { children: ReactNode }) {
         ...prev,
         [sectionName]: sectionContent,
       }));
+      fetch("/api/admin/revalidate", {
+        method: "POST",
+        credentials: "same-origin",
+      }).catch(() => {
+        // Ignore background cache invalidation errors
+      });
     } catch (error: any) {
     console.error("Supabase error:", {
       message: error?.message,

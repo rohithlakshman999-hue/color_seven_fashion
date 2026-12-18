@@ -7,7 +7,7 @@ import { motion } from "framer-motion";
 import ProductCard from "@/components/ProductCard";
 import { useProducts } from "@/context/ProductContext";
 import { useCatalog } from "@/context/CatalogContext";
-import { ArrowLeft, Search, SlidersHorizontal, Tag, ChevronDown, ChevronUp, Box } from "lucide-react";
+import { ArrowLeft, Search, SlidersHorizontal, Tag, ChevronDown, ChevronUp, Box, X } from "lucide-react";
 
 const BrandListButton = memo(function BrandListButton({
   name,
@@ -52,6 +52,8 @@ export default function CategoryShopPage({ params }: { params: Promise<{ categor
   const { products } = useProducts();
   const { brands, categories, loading: catalogLoading } = useCatalog();
   const [searchQuery, setSearchQuery] = useState("");
+  const [productSearch, setProductSearch] = useState("");
+  const [productSearchLimit, setProductSearchLimit] = useState(48);
   const [selectedBrand, setSelectedBrand] = useState<string | null>(null);
   const [isMobileCollapsed, setIsMobileCollapsed] = useState(false);
   const [isScrolling, setIsScrolling] = useState(false);
@@ -132,6 +134,21 @@ export default function CategoryShopPage({ params }: { params: Promise<{ categor
     });
     return groups;
   }, [categoryProducts]);
+
+  const trimmedProductSearch = productSearch.trim();
+  const searchedProducts = useMemo(() => {
+    if (!trimmedProductSearch) return [];
+    const q = trimmedProductSearch.toLowerCase();
+    const pool = selectedBrand
+      ? groupedProducts[selectedBrand] || []
+      : categoryProducts;
+    return pool.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.brand.toLowerCase().includes(q) ||
+        (p.description && p.description.toLowerCase().includes(q))
+    );
+  }, [trimmedProductSearch, selectedBrand, groupedProducts, categoryProducts]);
 
   const activeBrands = useMemo(() => {
     return Object.keys(groupedProducts).sort();
@@ -274,15 +291,50 @@ export default function CategoryShopPage({ params }: { params: Promise<{ categor
                 </div>
               )}
 
+              {/* Search Individual Product */}
+              <div className="relative">
+                <input
+                  type="text"
+                  placeholder="Search product name..."
+                  value={productSearch}
+                  onChange={(e) => {
+                    setProductSearch(e.target.value);
+                    setProductSearchLimit(48);
+                  }}
+                  className="w-full bg-black border border-white/10 rounded-xl pl-9 pr-8 py-2 text-xs text-white placeholder-zinc-500 focus:border-[var(--accent-1)] focus:outline-none transition-colors"
+                />
+                <Search className="w-3.5 h-3.5 text-[var(--accent-1)] absolute left-3 top-1/2 -translate-y-1/2" />
+                {productSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setProductSearch("")}
+                    aria-label="Clear product search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
               <div className={`relative ${isMobileCollapsed ? "hidden lg:block" : "block"}`}>
                 <input
                   type="text"
                   placeholder="Search brand name..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-black border border-white/10 rounded-xl pl-9 pr-4 py-2 text-xs text-white placeholder-zinc-500 focus:border-[var(--accent-1)] focus:outline-none transition-colors"
+                  className="w-full bg-black border border-white/10 rounded-xl pl-9 pr-8 py-2 text-xs text-white placeholder-zinc-500 focus:border-[var(--accent-1)] focus:outline-none transition-colors"
                 />
                 <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Clear brand search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
               <div className={`max-h-[350px] lg:max-h-[500px] overflow-y-auto pr-1 space-y-1 scrollbar-thin ${isMobileCollapsed ? "hidden lg:block" : "block"}`}>
@@ -326,6 +378,73 @@ export default function CategoryShopPage({ params }: { params: Promise<{ categor
                   <p className="text-zinc-400 text-sm max-w-xs mx-auto leading-relaxed font-medium">
                     No products available at the moment. Please check back soon.
                   </p>
+                </div>
+              ) : trimmedProductSearch ? (
+                <div className="space-y-6">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-4">
+                    <div>
+                      <h2 className="text-xl md:text-2xl font-black uppercase tracking-wider text-white flex items-center gap-2.5">
+                        <Search className="w-5 h-5 text-[var(--accent-1)]" />
+                        Results for &ldquo;{trimmedProductSearch}&rdquo;
+                      </h2>
+                      <p className="text-zinc-500 text-xs uppercase tracking-widest mt-1">
+                        {searchedProducts.length} product{searchedProducts.length === 1 ? "" : "s"} found
+                        {selectedBrand ? ` in ${selectedBrand}` : ` across ${category.name}`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setProductSearch("")}
+                      className="inline-flex items-center gap-1.5 self-start sm:self-auto px-3.5 py-2 rounded-xl border border-white/10 bg-[#070707] text-[11px] font-bold uppercase tracking-wider text-zinc-300 hover:text-white hover:border-[var(--accent-1)] transition-colors"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      Clear Search
+                    </button>
+                  </div>
+
+                  {searchedProducts.length > 0 ? (
+                    <>
+                      <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
+                        {searchedProducts.slice(0, productSearchLimit).map((product) => (
+                          <ProductCard key={product.id} product={product} />
+                        ))}
+                      </div>
+                      {productSearchLimit < searchedProducts.length && (
+                        <div className="pt-4 flex justify-center">
+                          <button
+                            type="button"
+                            onClick={() => setProductSearchLimit((prev) => prev + 48)}
+                            className="px-6 py-3 rounded-xl border border-white/10 bg-[#070707] text-xs font-black uppercase tracking-widest text-[var(--accent-1)] hover:border-[var(--accent-1)] transition-colors"
+                          >
+                            Show More Results ({searchedProducts.length - productSearchLimit} remaining)
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="bg-[#030303] border border-white/5 rounded-2xl p-12 text-center max-w-md mx-auto mt-6 space-y-4">
+                      <Box className="w-10 h-10 text-zinc-600 mx-auto" />
+                      <h3 className="text-base font-black text-white uppercase tracking-wider">
+                        No Matching Products
+                      </h3>
+                      <p className="text-zinc-400 text-sm font-medium">
+                        No products matched{" "}
+                        <span className="text-[var(--accent-1)] font-bold">
+                          &ldquo;{trimmedProductSearch}&rdquo;
+                        </span>
+                        {selectedBrand ? ` under ${selectedBrand}` : ""}.
+                      </p>
+                      {selectedBrand && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBrand(null)}
+                          className="px-4 py-2 rounded-xl bg-[var(--accent-1)] text-black text-xs font-black uppercase tracking-wider"
+                        >
+                          Search All Brands
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : selectedBrand !== null ? (
                 <div className="space-y-6">
