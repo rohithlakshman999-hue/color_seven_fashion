@@ -298,6 +298,10 @@ export function invalidateCatalogCache() {
   memoryCache = null;
 }
 
+export function seedCatalogMemoryCache(data: CatalogData) {
+  memoryCache = data;
+}
+
 export async function refreshCatalog(): Promise<CatalogData> {
   invalidateCatalogCache();
   return loadCatalog(true);
@@ -467,8 +471,12 @@ export async function updateBrand(
   updates: Partial<Brand>
 ): Promise<void> {
   try {
-    const catalog = getCatalogSync();
-    const brand = catalog.brands.find((b) => b.id === id);
+    let catalog = getCatalogSync();
+    let brand = catalog.brands.find((b) => b.id === id);
+    if (!brand) {
+      catalog = await loadCatalog(true);
+      brand = catalog.brands.find((b) => b.id === id);
+    }
     if (!brand) {
       throw new Error("Brand not found locally");
     }
@@ -507,8 +515,12 @@ export async function updateBrand(
 
 export async function deleteBrand(id: string): Promise<void> {
   try {
-    const catalog = getCatalogSync();
-    const brand = catalog.brands.find((b) => b.id === id);
+    let catalog = getCatalogSync();
+    let brand = catalog.brands.find((b) => b.id === id);
+    if (!brand) {
+      catalog = await loadCatalog(true);
+      brand = catalog.brands.find((b) => b.id === id);
+    }
     if (!brand) {
       throw new Error("Brand not found locally");
     }

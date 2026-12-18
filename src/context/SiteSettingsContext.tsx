@@ -12,6 +12,7 @@ import {
 import { usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import type { SiteSettings } from "@/types/database";
+import { adminUpsertSiteSetting } from "@/app/actions/adminActions";
 import {
   loadStorefrontBootstrap,
   invalidateClientStorefrontCache,
@@ -144,24 +145,8 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   }, [syncLiveSettings]);
 
   const updateSetting = useCallback(async (key: string, value: Record<string, unknown>) => {
-    if (!supabase) {
-      throw new Error("Supabase is not configured. Cannot update site setting without database connection.");
-    }
-
     try {
-      const { error } = await supabase
-        .from("site_settings")
-        .upsert(
-          {
-            setting_key: key,
-            setting_value: value,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: "setting_key" }
-        );
-
-      if (error)
-        throw new Error(error?.message || JSON.stringify(error) || "Unknown error");
+      await adminUpsertSiteSetting(key, value);
 
       invalidateClientStorefrontCache();
       setSettings((prev) => ({

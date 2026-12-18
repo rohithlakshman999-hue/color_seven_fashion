@@ -14,13 +14,13 @@ export async function POST() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    revalidateTag("storefront", "max");
-    revalidateTag("products", "max");
-    revalidateTag("catalog", "max");
-    revalidateTag("settings", "max");
-    revalidateTag("contact", "max");
-    revalidateTag("homepage", "max");
-    revalidateTag("reviews", "max");
+    revalidateTag("storefront", { expire: 0 });
+    revalidateTag("products", { expire: 0 });
+    revalidateTag("catalog", { expire: 0 });
+    revalidateTag("settings", { expire: 0 });
+    revalidateTag("contact", { expire: 0 });
+    revalidateTag("homepage", { expire: 0 });
+    revalidateTag("reviews", { expire: 0 });
     revalidatePath("/api/storefront/bootstrap");
     revalidatePath("/api/reviews");
 

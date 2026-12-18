@@ -23,7 +23,6 @@ import {
   CreditCard,
 } from "lucide-react";
 import { useState } from "react";
-import { ProductProvider } from "@/context/ProductContext";
 import { AdminAuthProvider, useAdminAuth } from "@/context/AdminAuthContext";
 import AdminOrderNotifier from "@/components/admin/AdminOrderNotifier";
 
@@ -345,9 +344,7 @@ export default function AdminLayout({
 }) {
   return (
     <AdminAuthProvider>
-      <ProductProvider>
-        <AdminAuthGate>{children}</AdminAuthGate>
-      </ProductProvider>
+      <AdminAuthGate>{children}</AdminAuthGate>
     </AdminAuthProvider>
   );
 }

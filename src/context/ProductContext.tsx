@@ -16,6 +16,7 @@ import {
   addProduct as storeAddProduct,
   updateProduct as storeUpdateProduct,
   deleteProduct as storeDeleteProduct,
+  seedProductsMemoryCache,
   getProductsSync,
 } from "@/lib/productsStore";
 import { isSupabaseConfigured } from "@/lib/supabase";
@@ -70,8 +71,7 @@ export function ProductProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     invalidateClientStorefrontCache();
-    const bootstrap = await loadStorefrontBootstrap(true);
-    const data = bootstrap?.products ?? (await refreshProducts());
+    const data = await refreshProducts();
     if (mountedRef.current) {
       setProducts(data);
     }
@@ -81,8 +81,12 @@ export function ProductProvider({ children }: { children: ReactNode }) {
     let active = true;
     (async () => {
       try {
-        const bootstrap = await loadStorefrontBootstrap(false);
-        const data = bootstrap?.products ?? (await loadProducts(false));
+        const isAdmin =
+          typeof window !== "undefined" &&
+          window.location.pathname.startsWith("/admin");
+        const bootstrap = await loadStorefrontBootstrap(isAdmin);
+        const data = bootstrap?.products ?? (await loadProducts(isAdmin));
+        seedProductsMemoryCache(data);
         if (active && mountedRef.current) setProducts(data);
       } catch (error) {
         console.error("Failed to load products:", error);

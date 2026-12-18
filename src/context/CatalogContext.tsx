@@ -20,6 +20,7 @@ import {
   addBrand,
   updateBrand,
   deleteBrand,
+  seedCatalogMemoryCache,
   type CatalogData,
 } from "@/lib/catalogStore";
 import { isSupabaseConfigured } from "@/lib/supabase";
@@ -67,10 +68,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     invalidateClientStorefrontCache();
-    const bootstrap = await loadStorefrontBootstrap(true);
-    const data = bootstrap
-      ? { categories: bootstrap.categories, brands: bootstrap.brands }
-      : await refreshCatalog();
+    const data = await refreshCatalog();
     if (mountedRef.current) {
       applyCatalog(data);
     }
@@ -80,10 +78,14 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     let active = true;
     (async () => {
       try {
-        const bootstrap = await loadStorefrontBootstrap(false);
+        const isAdmin =
+          typeof window !== "undefined" &&
+          window.location.pathname.startsWith("/admin");
+        const bootstrap = await loadStorefrontBootstrap(isAdmin);
         const data = bootstrap
           ? { categories: bootstrap.categories, brands: bootstrap.brands }
-          : await loadCatalog();
+          : await loadCatalog(isAdmin);
+        seedCatalogMemoryCache(data);
         if (active && mountedRef.current) applyCatalog(data);
       } catch (error) {
         console.error("Failed to load catalog:", error);

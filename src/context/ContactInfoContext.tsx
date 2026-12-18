@@ -10,6 +10,7 @@ import {
 } from "react";
 import { supabase } from "@/lib/supabase";
 import type { ContactInfo } from "@/types/database";
+import { adminUpsertContactInfo } from "@/app/actions/adminActions";
 import {
   loadStorefrontBootstrap,
   invalidateClientStorefrontCache,
@@ -84,20 +85,11 @@ export function ContactInfoProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const updateContactInfo = useCallback(async (info: Partial<ContactInfo>) => {
-    if (!supabase) {
-      throw new Error("Supabase is not configured. Cannot update contact info without database connection.");
-    }
-
     try {
-      const { error } = await supabase
-        .from("contact_info")
-        .upsert({
-          ...info,
-          updated_at: new Date().toISOString(),
-        });
-
-      if (error)
-    throw new Error(error?.message || JSON.stringify(error) || "Unknown error");
+      await adminUpsertContactInfo({
+        ...(contactInfo?.id ? { id: contactInfo.id } : {}),
+        ...info,
+      });
 
       invalidateClientStorefrontCache();
       fetch("/api/admin/revalidate", {
@@ -118,7 +110,7 @@ export function ContactInfoProvider({ children }: { children: ReactNode }) {
     
     throw new Error(error?.message || JSON.stringify(error) || "Unknown error");
     }
-  }, [refresh]);
+  }, [contactInfo?.id, refresh]);
 
   const value = {
     contactInfo,

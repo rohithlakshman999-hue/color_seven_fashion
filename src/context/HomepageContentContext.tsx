@@ -10,6 +10,7 @@ import {
 } from "react";
 import { supabase } from "@/lib/supabase";
 import type { HomepageContent } from "@/types/database";
+import { adminUpsertHomepageContent } from "@/app/actions/adminActions";
 import {
   loadStorefrontBootstrap,
   invalidateClientStorefrontCache,
@@ -90,22 +91,8 @@ export function HomepageContentProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const updateSection = useCallback(async (sectionName: string, sectionContent: Record<string, unknown>) => {
-    if (!supabase) {
-      throw new Error("Supabase is not configured. Cannot update homepage section without database connection.");
-    }
-
     try {
-      const { error } = await supabase
-        .from("homepage_content")
-        .upsert({
-          section_name: sectionName,
-          content: sectionContent,
-          is_active: true,
-          updated_at: new Date().toISOString(),
-        });
-
-      if (error)
-    throw new Error(error?.message || JSON.stringify(error) || "Unknown error");
+      await adminUpsertHomepageContent(sectionName, sectionContent);
 
       invalidateClientStorefrontCache();
       setContent((prev) => ({

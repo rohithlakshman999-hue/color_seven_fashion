@@ -2,13 +2,14 @@ import { products as defaultProducts } from "@/data/products";
 import type { Product } from "@/context/ProductContext";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { slugToProductCategory } from "@/lib/catalogHelpers";
-import { loadCatalog } from "@/lib/catalogStore";
 import {
   adminAddProduct,
   adminUpdateProduct,
   adminDeleteProduct,
   adminUpsertProductImages,
   adminUpsertProductVariants,
+  adminUpdateProductStock,
+  adminResolveCategoryAndBrandIds,
 } from "@/app/actions/adminActions";
 import { calculateDiscount } from "@/lib/pricing";
 
@@ -163,6 +164,10 @@ export function invalidateProductsCache() {
   memoryCache = null;
 }
 
+export function seedProductsMemoryCache(products: Product[]) {
+  memoryCache = products;
+}
+
 export async function refreshProducts(): Promise<Product[]> {
   invalidateProductsCache();
   return loadProducts(true);
@@ -171,103 +176,15 @@ export async function refreshProducts(): Promise<Product[]> {
 const isUuid = (str?: string) => str ? /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(str) : false;
 
 async function resolveCategoryAndBrandIds(targetCategory: string, targetBrand: string): Promise<{ category_id: string, brand_id: string }> {
-  const catalog = await loadCatalog();
-  
-  // 1. Resolve Category
-  const catSlugBase = targetCategory.toLowerCase().replace(/\s+/g, '-');
-  let category = catalog.categories.find(
-    (c) => 
-      c.id === targetCategory || 
-      c.slug === catSlugBase ||
-      slugToProductCategory(c.slug) === targetCategory ||
-      c.name.toLowerCase() === targetCategory.toLowerCase()
-  );
+  return adminResolveCategoryAndBrandIds(targetCategory, targetBrand);
+}
 
-  let catId = category?.id;
-
-  if (!catId && supabase) {
-    let query = supabase.from('categories').select('id').or(`slug.eq.${catSlugBase},name.ilike.${targetCategory}`);
-    if (isUuid(targetCategory)) {
-      query = supabase.from('categories').select('id').or(`id.eq.${targetCategory},slug.eq.${catSlugBase},name.ilike.${targetCategory}`);
-    }
-    const { data } = await query.limit(1);
-    if (data && data.length > 0) catId = data[0].id;
-  }
-
-  // If we have an ID but it's not a UUID (e.g. legacy 'watches' string) OR if we still have no ID
-  if (!isUuid(catId) && supabase) {
-    const slugToQuery = category?.slug || catSlugBase;
-    
-    // Attempt to lookup
-    const { data: fetchCat } = await supabase.from('categories').select('id').eq('slug', slugToQuery).limit(1);
-    
-    if (fetchCat && fetchCat.length > 0) {
-      catId = fetchCat[0].id;
-    } else {
-      // Not in DB, must create!
-      const { data: insertCat } = await supabase.from('categories').insert({
-        name: targetCategory,
-        slug: slugToQuery + '-' + Math.random().toString(36).slice(2, 6),
-        description: `Category for ${targetCategory}`
-      }).select('id');
-      if (insertCat && insertCat.length > 0) catId = insertCat[0].id;
-    }
-  }
-
-  // Fallback to first valid UUID category
-  if (!isUuid(catId)) {
-    const validCat = catalog.categories.find(c => isUuid(c.id));
-    if (validCat) catId = validCat.id;
-  }
-
-  if (!isUuid(catId)) throw new Error("No categories exist to map to.");
-
-  // 2. Resolve Brand
-  const brandSlugBase = targetBrand.toLowerCase().replace(/\s+/g, '-');
-  let brand = catalog.brands.find(
-    (b) => 
-      b.id === targetBrand || 
-      b.slug === brandSlugBase ||
-      b.name.toLowerCase() === targetBrand.toLowerCase()
-  );
-
-  let brandId = brand?.id;
-
-  if (!brandId && supabase) {
-    let query = supabase.from('brands').select('id').or(`slug.eq.${brandSlugBase},name.ilike.${targetBrand}`);
-    if (isUuid(targetBrand)) {
-      query = supabase.from('brands').select('id').or(`id.eq.${targetBrand},slug.eq.${brandSlugBase},name.ilike.${targetBrand}`);
-    }
-    const { data } = await query.limit(1);
-    if (data && data.length > 0) brandId = data[0].id;
-  }
-
-  if (!isUuid(brandId) && supabase) {
-    const slugToQuery = brand?.slug || brandSlugBase;
-    
-    const { data: fetchBrand } = await supabase.from('brands').select('id').eq('slug', slugToQuery).limit(1);
-    
-    if (fetchBrand && fetchBrand.length > 0) {
-      brandId = fetchBrand[0].id;
-    } else {
-      const { data: insertBrand } = await supabase.from('brands').insert({
-        name: targetBrand,
-        slug: slugToQuery + '-' + Math.random().toString(36).slice(2, 6),
-        category_id: catId,
-        description: `Brand ${targetBrand}`
-      }).select('id');
-      if (insertBrand && insertBrand.length > 0) brandId = insertBrand[0].id;
-    }
-  }
-
-  if (!isUuid(brandId)) {
-    const validBrand = catalog.brands.find(b => isUuid(b.id));
-    if (validBrand) brandId = validBrand.id;
-  }
-
-  if (!isUuid(brandId)) throw new Error("No brands exist to map to.");
-
-  return { category_id: catId as string, brand_id: brandId as string };
+function distributeVariantStock(totalStock: number | undefined, count: number): number[] {
+  const safeTotal = Math.max(0, Math.round(Number(totalStock ?? 10)));
+  if (count <= 0) return [];
+  const base = Math.floor(safeTotal / count);
+  const remainder = safeTotal % count;
+  return Array.from({ length: count }, (_, i) => (i < remainder ? base + 1 : base));
 }
 
 export async function ensureRemoteProduct(product: Product | undefined, currentId: string): Promise<string> {
@@ -351,17 +268,23 @@ export async function addProduct(product: Omit<Product, "id">): Promise<Product>
     let variantIndex = 0;
     const sizesToInsert = product.sizes && product.sizes.length > 0 ? product.sizes : ["One Size"];
     const colorsToInsert = product.colors && product.colors.length > 0 ? product.colors : ["Default"];
+    const variantStocks = distributeVariantStock(
+      product.stock,
+      sizesToInsert.length * colorsToInsert.length
+    );
 
     for (const s of sizesToInsert) {
       for (const c of colorsToInsert) {
+        const qty = variantStocks[variantIndex] ?? 0;
         variantInserts.push({
           product_id: res.id,
           size: s,
           color: c,
-          sku: `SKU-${res.id}-${variantIndex++}-${Math.random().toString(36).slice(2, 5)}`,
-          stock_quantity: 10,
-          stock_status: "in_stock",
+          sku: `SKU-${res.id}-${variantIndex}-${Math.random().toString(36).slice(2, 5)}`,
+          stock_quantity: qty,
+          stock_status: qty > 0 ? "in_stock" : "out_of_stock",
         });
+        variantIndex += 1;
       }
     }
 
@@ -493,7 +416,7 @@ export async function updateProduct(
       await adminUpsertProductImages(imageInserts, validRemoteProductId);
     }
 
-    // 5. Update Variants Table via Server Action
+    // 5. Update Variants Table & Stock via Server Action
     if (product.sizes !== undefined || product.colors !== undefined) {
       const existing = (memoryCache || []).find((p) => p.id === id) || existingProduct;
       const sizesToInsert = product.sizes !== undefined ? product.sizes : (existing?.sizes || ["One Size"]);
@@ -503,20 +426,29 @@ export async function updateProduct(
       let variantIndex = 0;
       const finalSizes = sizesToInsert.length > 0 ? sizesToInsert : ["One Size"];
       const finalColors = colorsToInsert.length > 0 ? colorsToInsert : ["Default"];
+      const effectiveStock = product.stock !== undefined ? product.stock : existing?.stock;
+      const variantStocks = distributeVariantStock(
+        effectiveStock,
+        finalSizes.length * finalColors.length
+      );
 
       for (const s of finalSizes) {
         for (const c of finalColors) {
+          const qty = variantStocks[variantIndex] ?? 0;
           variantInserts.push({
             product_id: validRemoteProductId,
             size: s,
             color: c,
-            sku: `SKU-${validRemoteProductId}-${variantIndex++}-${Math.random().toString(36).slice(2, 5)}`,
-            stock_quantity: 10,
-            stock_status: "in_stock",
+            sku: `SKU-${validRemoteProductId}-${variantIndex}-${Math.random().toString(36).slice(2, 5)}`,
+            stock_quantity: qty,
+            stock_status: qty > 0 ? "in_stock" : "out_of_stock",
           });
+          variantIndex += 1;
         }
       }
       await adminUpsertProductVariants(variantInserts, validRemoteProductId);
+    } else if (product.stock !== undefined) {
+      await adminUpdateProductStock(validRemoteProductId, product.stock);
     }
 
     // Force cache refresh after update

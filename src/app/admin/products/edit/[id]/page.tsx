@@ -79,7 +79,7 @@ export default function EditProductPage({
   const initialLoadDone = useRef(false);
 
   useEffect(() => {
-    if (!productsLoaded || catalogLoading) return;
+    if (!productsLoaded || catalogLoading || initialLoadDone.current) return;
 
     const product = getProductById(id);
     if (!product) {
@@ -354,6 +354,18 @@ export default function EditProductPage({
           </p>
         </div>
       </div>
+
+      {message && (
+        <div
+          className={`rounded-2xl p-4 text-sm font-medium ${
+            message.type === "error"
+              ? "bg-red-500/10 text-red-300 border border-red-500/20"
+              : "bg-emerald-500/10 text-emerald-300 border border-emerald-500/20"
+          }`}
+        >
+          {message.text}
+        </div>
+      )}
 
       {/* Form */}
       <form onSubmit={handleSubmit} className="space-y-5">
@@ -666,6 +678,7 @@ export default function EditProductPage({
                       src={img}
                       alt={`Preview ${index + 1}`}
                       fill
+                      unoptimized
                       className="object-cover"
                     />
                     <button
