@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
@@ -16,7 +15,7 @@ import {
   ShieldCheck,
   CreditCard,
 } from "lucide-react";
-import { useCart, CartItem } from "@/context/CartContext";
+import { useCart } from "@/context/CartContext";
 import { useContactInfo } from "@/context/ContactInfoContext";
 import { formatInrPrice } from "@/lib/pricing";
 

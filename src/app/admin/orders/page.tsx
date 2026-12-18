@@ -85,19 +85,24 @@ export default function AdminOrdersPage() {
   const [refundReason, setRefundReason] = useState("");
   const [refundLoading, setRefundLoading] = useState(false);
 
+  const fetchOrdersData = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (statusFilter !== "all") params.set("status", statusFilter);
+    if (search.trim()) params.set("search", search.trim());
+
+    const res = await fetch(`/api/admin/orders?${params.toString()}`, {
+      credentials: "same-origin",
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || "Failed to load orders");
+    return json;
+  }, [statusFilter, search]);
+
   const loadOrders = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams();
-      if (statusFilter !== "all") params.set("status", statusFilter);
-      if (search.trim()) params.set("search", search.trim());
-
-      const res = await fetch(`/api/admin/orders?${params.toString()}`, {
-        credentials: "same-origin",
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to load orders");
+      const json = await fetchOrdersData();
       setOrders(json.orders || []);
       if (json.summary) setSummary(json.summary);
     } catch (err) {
@@ -105,11 +110,28 @@ export default function AdminOrdersPage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, search]);
+  }, [fetchOrdersData]);
 
   useEffect(() => {
-    loadOrders();
-  }, [loadOrders]);
+    let cancelled = false;
+    fetchOrdersData()
+      .then((json) => {
+        if (cancelled) return;
+        setOrders(json.orders || []);
+        if (json.summary) setSummary(json.summary);
+        setError(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : "Failed to fetch orders.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchOrdersData]);
 
   const handleRefundSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

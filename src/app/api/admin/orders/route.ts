@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
     }
 
     const orderIds = (orders || []).map((o) => o.id);
-    let itemsByOrder = new Map<string, unknown[]>();
+    const itemsByOrder = new Map<string, unknown[]>();
     if (orderIds.length > 0) {
       const { data: items } = await supabaseAdmin
         .from("order_items")

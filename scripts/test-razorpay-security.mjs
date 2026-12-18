@@ -271,6 +271,89 @@ async function runHttpEndpointSecurityTests(baseUrl) {
     unauthOrderRead.status === 401,
     `Unauthenticated GET /api/orders/[id] rejected with 401 (got ${unauthOrderRead.status})`
   );
+
+  // 7. Key storefront & admin pages render without 500 errors
+  for (const pagePath of ["/", "/shop", "/cart", "/admin/login"]) {
+    const pageRes = await fetch(`${baseUrl}${pagePath}`);
+    assert(
+      pageRes.status === 200,
+      `GET ${pagePath} renders with HTTP 200 (got ${pageRes.status})`
+    );
+  }
+
+  // 8. Checkout session lifecycle (create -> verify -> reject bad payload -> revoke -> confirm expired/revoked)
+  const sessCreate = await fetch(`${baseUrl}/api/checkout/session`, {
+    method: "POST",
+    headers: { Origin: baseUrl },
+  });
+  const setCookie = sessCreate.headers.get("set-cookie") || "";
+  const cookiePair = setCookie.split(";")[0];
+  assert(
+    sessCreate.status === 200 &&
+      cookiePair.startsWith("colour_seven_checkout_session=") &&
+      setCookie.toLowerCase().includes("httponly"),
+    "POST /api/checkout/session issues HttpOnly signed session cookie"
+  );
+
+  const sessCheck = await fetch(`${baseUrl}/api/checkout/session`, {
+    headers: { Cookie: cookiePair },
+  });
+  const sessJson = await sessCheck.json();
+  assert(
+    sessJson.authenticated === true,
+    "GET /api/checkout/session validates active HttpOnly session"
+  );
+
+  // Reject invalid / negative quantity / fake product ID even with valid session
+  const badOrderRes = await fetch(`${baseUrl}/api/payments/create-order`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Origin: baseUrl,
+      Cookie: cookiePair,
+    },
+    body: JSON.stringify({
+      items: [{ productId: "not-a-uuid", quantity: -5 }],
+      shipping: {
+        name: "Test User",
+        email: "test@example.com",
+        phone: "9876543210",
+        address: "123 Test St",
+        city: "Chennai",
+        pincode: "600001",
+      },
+    }),
+  });
+  assert(
+    badOrderRes.status === 400 || badOrderRes.status === 503,
+    `Invalid productId/negative quantity rejected (${badOrderRes.status})`
+  );
+
+  // Revoke session and verify rejection
+  const sessDel = await fetch(`${baseUrl}/api/checkout/session`, {
+    method: "DELETE",
+    headers: { Origin: baseUrl, Cookie: cookiePair },
+  });
+  assert(sessDel.status === 200, "DELETE /api/checkout/session revokes session");
+
+  const sessAfterRevoke = await fetch(`${baseUrl}/api/checkout/session`, {
+    headers: { Cookie: cookiePair },
+  });
+  const sessAfterJson = await sessAfterRevoke.json();
+  assert(
+    sessAfterJson.authenticated === false,
+    "Revoked session cookie is rejected on subsequent request"
+  );
+
+  // Clean up test guest user/session row created in Supabase
+  if (env.NEXT_PUBLIC_SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+    const sbAdmin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
+    await sbAdmin
+      .from("users")
+      .delete()
+      .like("email", "guest+%@checkout.colourseven.local")
+      .is("name", null);
+  }
 }
 
 async function main() {

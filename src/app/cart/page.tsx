@@ -31,7 +31,6 @@ export default function CartPage() {
   const {
     items,
     totalCount,
-    subtotal,
     updateQuantity,
     removeFromCart,
     clearCart,
@@ -47,7 +46,6 @@ export default function CartPage() {
     baseDeliveryCharge,
     freeDeliveryThreshold,
     deliveryLabel,
-    isFreeDelivery,
   } = useCart();
   const { contactInfo } = useContactInfo();
 
@@ -63,17 +61,24 @@ export default function CartPage() {
     if (typeof window === "undefined") return;
     const isBuyNow = new URLSearchParams(window.location.search).get("buyNow") === "1";
     if (!isBuyNow) return;
-    try {
-      const raw = sessionStorage.getItem(BUY_NOW_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as CartItem;
-        if (parsed?.productId) {
-          setBuyNowItem(parsed);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      try {
+        const raw = sessionStorage.getItem(BUY_NOW_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as CartItem;
+          if (parsed?.productId) {
+            setBuyNowItem(parsed);
+          }
         }
+      } catch {
+        // ignore storage read errors
       }
-    } catch {
-      // ignore storage read errors
-    }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const isBuyNowMode = Boolean(buyNowItem);
@@ -124,14 +129,15 @@ export default function CartPage() {
   };
 
   // Revalidate Buy Now coupon if quantity changes
+  const buyNowCouponCode = buyNowCoupon?.code;
   useEffect(() => {
-    if (!isBuyNowMode || !buyNowItem || !buyNowCoupon) return;
+    if (!isBuyNowMode || !buyNowItem || !buyNowCouponCode) return;
     let active = true;
     fetch("/api/coupons/validate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        code: buyNowCoupon.code,
+        code: buyNowCouponCode,
         items: [
           {
             productId: buyNowItem.productId,
@@ -158,7 +164,7 @@ export default function CartPage() {
     return () => {
       active = false;
     };
-  }, [isBuyNowMode, buyNowItem, buyNowCoupon?.code]);
+  }, [isBuyNowMode, buyNowItem, buyNowCouponCode]);
 
   const updateCheckoutQuantity = (id: string, nextQty: number) => {
     if (buyNowItem && buyNowItem.id === id) {
