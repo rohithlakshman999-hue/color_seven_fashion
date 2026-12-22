@@ -92,8 +92,8 @@ export default function SupabaseProductDetail({
         display_order: i,
         created_at: "",
       })),
-      product_variants: (match.sizes || []).flatMap((s, si) =>
-        (match.colors?.length ? match.colors : ["Default"]).map((c, ci) => ({
+      product_variants: (match.sizes?.length ? match.sizes : [null]).flatMap((s, si) =>
+        (match.colors?.length ? match.colors : [null]).map((c, ci) => ({
           id: `${si}-${ci}`,
           product_id: match.id,
           size: s,
@@ -247,14 +247,14 @@ export default function SupabaseProductDetail({
 
   const availableSizes = product.product_variants
     ? (Array.from(
-        new Set(product.product_variants.map((v) => v.size).filter(Boolean))
-      ) as string[])
+      new Set(product.product_variants.map((v) => v.size).filter(Boolean))
+    ) as string[])
     : [];
 
   const availableColors = product.product_variants
     ? (Array.from(
-        new Set(product.product_variants.map((v) => v.color).filter(Boolean))
-      ) as string[])
+      new Set(product.product_variants.map((v) => v.color).filter(Boolean))
+    ) as string[])
     : [];
 
   const pricing = calculateDiscount(product?.original_price, product?.discount_price);
@@ -379,8 +379,8 @@ export default function SupabaseProductDetail({
     <div className="min-h-screen bg-black pb-24 pt-20 text-white">
       <div className="container mx-auto px-4 md:px-8">
         <div className="mb-8 flex items-center text-xs uppercase tracking-widest text-zinc-500">
-          <Link 
-            href={product.categories?.slug ? `/shop/${product.categories.slug}` : "/shop"} 
+          <Link
+            href={product.categories?.slug ? `/shop/${product.categories.slug}` : "/shop"}
             className="flex items-center gap-2 font-bold hover:text-[#c9a227]"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -400,11 +400,10 @@ export default function SupabaseProductDetail({
                   <button
                     key={image.id}
                     onClick={() => setActiveImage(index)}
-                    className={`aspect-square w-16 shrink-0 overflow-hidden rounded-lg border-2 bg-zinc-950 md:w-full ${
-                      activeImage === index
-                        ? "border-[#c9a227]"
-                        : "border-white/5 hover:border-white/20"
-                    }`}
+                    className={`aspect-square w-16 shrink-0 overflow-hidden rounded-lg border-2 bg-zinc-950 md:w-full ${activeImage === index
+                      ? "border-[#c9a227]"
+                      : "border-white/5 hover:border-white/20"
+                      }`}
                   >
                     {isOptimizableUrl(image.thumbnail_url || image.image_url) ? (
                       <div className="relative h-full w-full">
@@ -526,11 +525,10 @@ export default function SupabaseProductDetail({
                         <button
                           key={size as string}
                           onClick={() => setSelectedSize(selectedSize === size ? null : size as string)}
-                          className={`flex h-10 min-w-[3rem] items-center justify-center rounded border px-4 text-xs font-bold transition-all ${
-                            selectedSize === size
-                              ? "border-[#c9a227] bg-[#c9a227] text-black shadow-[0_0_15px_rgba(201,162,39,0.3)]"
-                              : "border-white/10 bg-transparent text-zinc-300 hover:border-white/30 hover:bg-white/5"
-                          }`}
+                          className={`flex h-10 min-w-[3rem] items-center justify-center rounded border px-4 text-xs font-bold transition-all ${selectedSize === size
+                            ? "border-[#c9a227] bg-[#c9a227] text-black shadow-[0_0_15px_rgba(201,162,39,0.3)]"
+                            : "border-white/10 bg-transparent text-zinc-300 hover:border-white/30 hover:bg-white/5"
+                            }`}
                         >
                           {size as string}
                         </button>
@@ -548,11 +546,10 @@ export default function SupabaseProductDetail({
                         <button
                           key={color as string}
                           onClick={() => setSelectedColor(selectedColor === color ? null : color as string)}
-                          className={`flex h-10 items-center justify-center rounded border px-4 text-xs font-bold transition-all ${
-                            selectedColor === color
-                              ? "border-[#c9a227] bg-[#c9a227] text-black shadow-[0_0_15px_rgba(201,162,39,0.3)]"
-                              : "border-white/10 bg-transparent text-zinc-300 hover:border-white/30 hover:bg-white/5"
-                          }`}
+                          className={`flex h-10 items-center justify-center rounded border px-4 text-xs font-bold transition-all ${selectedColor === color
+                            ? "border-[#c9a227] bg-[#c9a227] text-black shadow-[0_0_15px_rgba(201,162,39,0.3)]"
+                            : "border-white/10 bg-transparent text-zinc-300 hover:border-white/30 hover:bg-white/5"
+                            }`}
                         >
                           {color as string}
                         </button>
@@ -607,11 +604,10 @@ export default function SupabaseProductDetail({
                   <button
                     type="button"
                     onClick={handleAddToCart}
-                    className={`flex min-h-[3.5rem] w-full items-center justify-center gap-2 rounded-xl text-sm font-black uppercase tracking-widest transition-all duration-300 ${
-                      isAdded
-                        ? "bg-emerald-500 text-black shadow-[0_0_25px_rgba(16,185,129,0.5)] scale-[1.01]"
-                        : "bg-[#c9a227] text-black hover:bg-white hover:scale-[1.01]"
-                    }`}
+                    className={`flex min-h-[3.5rem] w-full items-center justify-center gap-2 rounded-xl text-sm font-black uppercase tracking-widest transition-all duration-300 ${isAdded
+                      ? "bg-emerald-500 text-black shadow-[0_0_25px_rgba(16,185,129,0.5)] scale-[1.01]"
+                      : "bg-[#c9a227] text-black hover:bg-white hover:scale-[1.01]"
+                      }`}
                   >
                     {isAdded ? (
                       <>
@@ -637,7 +633,7 @@ export default function SupabaseProductDetail({
                 </div>
 
                 <div className="flex flex-col gap-3 sm:flex-row">
-                  <a 
+                  <a
                     href={`https://wa.me/${whatsappNumber}?text=${generateInquiryMessage()}`}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -647,7 +643,7 @@ export default function SupabaseProductDetail({
                     WhatsApp Inquiry
                   </a>
 
-                  <button 
+                  <button
                     type="button"
                     aria-label="Wishlist"
                     className="flex min-h-[3.5rem] w-full shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#070707] text-zinc-400 hover:border-white/30 hover:text-red-400 sm:w-14 transition-colors"

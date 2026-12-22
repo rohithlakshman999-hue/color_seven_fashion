@@ -9,6 +9,13 @@ import { useProducts } from "@/context/ProductContext";
 import { useCatalog } from "@/context/CatalogContext";
 import { ArrowLeft, Search, SlidersHorizontal, Tag, ChevronDown, ChevronUp, Box, X } from "lucide-react";
 
+const CATEGORY_BANNER_FALLBACKS: Record<string, string> = {
+  watches: "/images/chrono_watch.png",
+  shoes: "/images/nike_air_force.png",
+  clothing: "/images/black_hoodie.png",
+  accessories: "/images/baseball_cap.png",
+};
+
 const BrandListButton = memo(function BrandListButton({
   name,
   count,
@@ -203,7 +210,11 @@ export default function CategoryShopPage({ params }: { params: Promise<{ categor
     <div className="min-h-screen bg-black text-white pt-16 pb-24">
       <div className="relative h-64 md:h-80 overflow-hidden mb-12">
         <Image
-          src={category.image || `/images/${categorySlug}.png`}
+          src={
+            category.image ||
+            CATEGORY_BANNER_FALLBACKS[categorySlug] ||
+            "/images/chrono_watch.png"
+          }
           alt={`${category.name} Banner`}
           fill
           sizes="100vw"

@@ -81,8 +81,8 @@ async function fetchRemoteProducts(): Promise<Product[] | null> {
           if (v.stock_quantity) totalStock += Number(v.stock_quantity);
         });
       }
-      const sizes = sizesSet.size > 0 ? Array.from(sizesSet) : ["One Size"];
-      const colors = colorsSet.size > 0 ? Array.from(colorsSet) : ["Default"];
+      const sizes = Array.from(sizesSet);
+      const colors = Array.from(colorsSet);
 
       const rawTags = r.tags as string[] | null;
       const isTrending = Array.isArray(rawTags) && rawTags.includes("trending");
@@ -266,8 +266,10 @@ export async function addProduct(product: Omit<Product, "id">): Promise<Product>
 
     const variantInserts: any[] = [];
     let variantIndex = 0;
-    const sizesToInsert = product.sizes && product.sizes.length > 0 ? product.sizes : ["One Size"];
-    const colorsToInsert = product.colors && product.colors.length > 0 ? product.colors : ["Default"];
+    const sizesToInsert: Array<string | null> =
+      product.sizes && product.sizes.length > 0 ? product.sizes : [null];
+    const colorsToInsert: Array<string | null> =
+      product.colors && product.colors.length > 0 ? product.colors : [null];
     const variantStocks = distributeVariantStock(
       product.stock,
       sizesToInsert.length * colorsToInsert.length
@@ -424,8 +426,10 @@ export async function updateProduct(
 
       const variantInserts: any[] = [];
       let variantIndex = 0;
-      const finalSizes = sizesToInsert.length > 0 ? sizesToInsert : ["One Size"];
-      const finalColors = colorsToInsert.length > 0 ? colorsToInsert : ["Default"];
+      const finalSizes: Array<string | null> =
+        sizesToInsert.length > 0 ? sizesToInsert : [null];
+      const finalColors: Array<string | null> =
+        colorsToInsert.length > 0 ? colorsToInsert : [null];
       const effectiveStock = product.stock !== undefined ? product.stock : existing?.stock;
       const variantStocks = distributeVariantStock(
         effectiveStock,
