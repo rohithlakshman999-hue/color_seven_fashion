@@ -280,6 +280,17 @@ export default function EditProductPage({
     }
 
     const finalBrand = isCustomBrand ? customBrand.trim() : brand.trim();
+    const pendingColor = colorInput.trim();
+    const finalColors =
+      pendingColor && !colors.includes(pendingColor)
+        ? [...colors, pendingColor]
+        : colors;
+    const pendingSize = sizeInput.trim();
+    const finalSizes =
+      pendingSize && !sizes.includes(pendingSize)
+        ? [...sizes, pendingSize]
+        : sizes;
+
     setSaving(true);
     try {
       await updateProduct(id, {
@@ -292,8 +303,8 @@ export default function EditProductPage({
         category,
         images: validImages,
         description: description.trim(),
-        sizes,
-        colors,
+        sizes: finalSizes,
+        colors: finalColors,
         isNew,
         isTrending,
       });
@@ -759,14 +770,29 @@ export default function EditProductPage({
               </span>
             ))}
           </div>
-          <input
-            type="text"
-            value={colorInput}
-            onChange={(e) => setColorInput(e.target.value)}
-            onKeyDown={handleColorKeyDown}
-            placeholder="Type a color and press Enter..."
-            className="w-full bg-black border border-white/10 rounded-xl px-4 py-3 text-white placeholder-zinc-600 focus:border-[var(--accent-1)] focus:outline-none transition-colors text-sm"
-          />
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={colorInput}
+              onChange={(e) => setColorInput(e.target.value)}
+              onKeyDown={handleColorKeyDown}
+              placeholder="Type a color and press Enter or Add..."
+              className="flex-1 bg-black border border-white/10 rounded-xl px-4 py-3 text-white placeholder-zinc-600 focus:border-[var(--accent-1)] focus:outline-none transition-colors text-sm"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const val = colorInput.trim();
+                if (val && !colors.includes(val)) {
+                  setColors([...colors, val]);
+                }
+                setColorInput("");
+              }}
+              className="px-4 py-3 rounded-xl border border-white/15 bg-white/5 text-xs font-bold uppercase tracking-wider text-white hover:border-[var(--accent-1)] hover:text-[var(--accent-1)] transition-colors"
+            >
+              + Add
+            </button>
+          </div>
         </div>
 
         {/* Sizes */}
@@ -791,23 +817,41 @@ export default function EditProductPage({
               </span>
             ))}
           </div>
-          <input
-            type="text"
-            value={sizeInput}
-            onChange={(e) => setSizeInput(e.target.value)}
-            onKeyDown={handleSizeKeyDown}
-            placeholder="Type a size and press Enter..."
-            className="w-full bg-black border border-white/10 rounded-xl px-4 py-3 text-white placeholder-zinc-600 focus:border-[var(--accent-1)] focus:outline-none transition-colors text-sm"
-          />
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={sizeInput}
+              onChange={(e) => setSizeInput(e.target.value)}
+              onKeyDown={handleSizeKeyDown}
+              placeholder="Type a size and press Enter or Add..."
+              className="flex-1 bg-black border border-white/10 rounded-xl px-4 py-3 text-white placeholder-zinc-600 focus:border-[var(--accent-1)] focus:outline-none transition-colors text-sm"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const val = sizeInput.trim();
+                if (val && !sizes.includes(val)) {
+                  setSizes([...sizes, val]);
+                }
+                setSizeInput("");
+              }}
+              className="px-4 py-3 rounded-xl border border-white/15 bg-white/5 text-xs font-bold uppercase tracking-wider text-white hover:border-[var(--accent-1)] hover:text-[var(--accent-1)] transition-colors"
+            >
+              + Add
+            </button>
+          </div>
         </div>
 
         {/* isNew toggle */}
-        <label className="flex items-center gap-3 cursor-pointer">
+        <button
+          type="button"
+          onClick={() => setIsNew(!isNew)}
+          className="flex items-center gap-3 cursor-pointer text-left"
+        >
           <div
             className={`relative w-11 h-6 rounded-full transition-colors ${
               isNew ? "bg-[var(--accent-1)]" : "bg-zinc-800"
             }`}
-            onClick={() => setIsNew(!isNew)}
           >
             <div
               className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-black transition-transform ${
@@ -816,15 +860,18 @@ export default function EditProductPage({
             />
           </div>
           <span className="text-sm text-zinc-300">Mark as New Arrival</span>
-        </label>
+        </button>
 
         {/* isTrending toggle */}
-        <label className="flex items-center gap-3 cursor-pointer">
+        <button
+          type="button"
+          onClick={() => setIsTrending(!isTrending)}
+          className="flex items-center gap-3 cursor-pointer text-left"
+        >
           <div
             className={`relative w-11 h-6 rounded-full transition-colors ${
               isTrending ? "bg-[var(--accent-1)]" : "bg-zinc-800"
             }`}
-            onClick={() => setIsTrending(!isTrending)}
           >
             <div
               className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-black transition-transform ${
@@ -833,7 +880,7 @@ export default function EditProductPage({
             />
           </div>
           <span className="text-sm text-zinc-300">Display on Trending List on Homepage</span>
-        </label>
+        </button>
 
         {message && (
           <div
